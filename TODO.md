@@ -44,6 +44,8 @@ tight-space fixes (ramp keeps the curve, Nav2 look-ahead scales with speed; Phas
 2026-11-10, `tof_node` as the IMU reader, the ToF safety stop switch, and the wake pulse for the
 new cable. Waiting on hardware: the ToF safety stop itself (sensors not mounted).
 Next: those first tries (see Phases 1, 2, 4, 5 and "Setup on the Pi"), then the ToF stop.
+Also next (2026-11-11): `/odom` from the Roomba's wheel encoders instead of commanded speed (Phase 1,
+Step B).
 
 ---
 
@@ -92,7 +94,18 @@ Folder: `src/ros2/lucia_control/`
   Still to try: Reconnect Roomba (should beep)
 - [x] Added position tracking (`/odom` + the `odom`→`base_link` transform) to the control program (2026-10-09) — **open-loop**, estimated from commanded wheel speed, not a sensor reading, since the cable above isn't fixed yet. Will drift more than real encoder feedback. See `odometry.py` and `docs/changelogs/2026-10-09.md`.
 - [x] Tried `/odom` on the real robot: position and heading both tracked driving + turning correctly.
-- [ ] **Now possible (the cable works):** measure wheel size and encoder counts per turn (drive a known distance, read the raw counts), then switch `/odom` to use real encoder readings instead of commanded speed. `odometry.py`'s math doesn't change either way — only what feeds it does.
+- [ ] **Next (Christian, 2026-11-11): `/odom` from the wheel encoders** instead of commanded speed (possible
+  now that the cable's replies come back). `RoombaOI.read_encoders()` already reads packets 43 / 44; nothing
+  uses it yet. `odometry.py`'s math stays the same; only what feeds it changes. Steps:
+  1. On the robot: read the raw counts while turning a wheel by hand, then while driving backward. Do they
+     count down in reverse, or only up? That decides whether the direction comes from the counts or from
+     the commanded speed
+  2. Drive a known distance (1 m) and turn in place 360°, and check iRobot's numbers against it: 508.8
+     counts per wheel turn, 72 mm wheel (≈ 0.44 mm per count), 235 mm between the wheels
+  3. `roomba_bridge`: read both counts each cycle (one Query List request), take the change since the last
+     read (the count wraps at 65535), turn it into each wheel's speed and feed `Odometry.update()`. Fall
+     back to commanded speed when a read fails
+  4. Map a room with it and compare with `room2.png`: straighter walls, no doubled wall
 - [x] Battery (2026-11-10): `roomba_bridge` reads charging state, voltage, current, temperature, charge and capacity in
   one Query List request every 2 s (`battery.py`, 0.1 s read timeout so driving isn't held up) and publishes
   `/battery` (`sensor_msgs/BatteryState`); the page shows it in the header and Telemetry. Tested here; not yet on
@@ -404,6 +417,11 @@ same web page.
   (2026-11-11): the Nano restarted by itself, `dmesg` showed `soctherm: OC ALARM` (its over-current alarm) and the
   ZED failing to connect (`error -71`, "Cannot enable"), so the camera was gone. Stopgap: a powered USB 3 hub for
   the ZED
+  2026-11-29, ZED on a powered hub, Nano on micro-USB in 5 W mode: the camera works but the stream comes through
+  torn (bands of shifted rows), `OC ALARM` every second. The USB link is fine (SuperSpeed, no errors); the Nano
+  throttles itself. No 5 V 4 A barrel supply on hand, so micro-USB is it for now
+- [ ] Try `follow_sender.py --resolution VGA` on the Jetson (added 2026-11-29, default HD720): clean stream? Fewer
+  `OC ALARM`s? Does the sign still fire (its pixel margin scales with the picture)? Tell Ethan
 - [ ] Sign test: does a raised hand at 1.5-2 m stay in view and fire `follow`?
 
 Flow: ZED 2 → Nano (finds people, reads the sign) → network → Pi node (`/person`, `/gesture`) → mission `follow`
