@@ -228,10 +228,12 @@ Transform tree: `map` → `odom` (slam_toolbox) → `base_link` (EKF, or
 
 ## Updating the code on the Pi
 
-The hotspot has no internet, so updates need a network that does.
+Since 2026-11-29 the Pi has internet while it keeps its hotspot: a USB WiFi
+adapter (`wlan1`) stays on Christian's home WiFi (see "Network modes" below).
+So just SSH in over the hotspot as usual and:
 
-1. Put the Pi on a WiFi with internet (see "Network modes" below). Not Ethernet: since
-   2026-11-10 the Ethernet port is the Jetson's (see "The Jetson link").
+1. Check the internet: `ping -c 3 github.com`. If it fails, see "Internet
+   through the USB adapter" below.
 2. On the Pi:
    ```bash
    cd ~/repos/group-project-group-37-project-l-u-c-i-a
@@ -262,14 +264,20 @@ deletes untracked files such as saved maps.)
 
 | Mode | When | Pi address | Internet |
 |---|---|---|---|
-| Hotspot `lucia-control` (`pi-ap`) | Default at every boot | `10.42.0.1` | No |
-| Shared WiFi | For updates | Varies: `ip -4 addr show wlan0` on the Pi | Yes |
+| Hotspot `lucia-control` (`pi-ap`) | Always, built-in WiFi `wlan0` | `10.42.0.1` | No |
+| Home WiFi (`itian-personal`) | Always, USB WiFi adapter `wlan1` | Router's choice (192.168.10.30 on 2026-11-29): `ip -4 addr show wlan1` | Yes |
 | Ethernet | Always: the Jetson link (see below) | `192.168.1.1` (Jetson `192.168.1.2`) | No |
 
-The Pi has one WiFi radio, so it's either a hotspot or on a shared WiFi, not both.
-At boot it always starts the hotspot: `pi-ap` has autoconnect priority 100 and
-every saved WiFi has 0 (checked 2026-10-17). Saved WiFi on the Pi: Christian's
-personal network and `LiveLaughLove`.
+Since 2026-11-29 the Pi has two WiFi radios: the built-in one runs the hotspot,
+a USB adapter joins the home WiFi for internet. Each connection is tied to its
+radio (`connection.interface-name`: `pi-ap` → `wlan0`, `itian-personal` →
+`wlan1`), so the home WiFi can never take the hotspot's radio. The hotspot gives
+out no internet route, so the Pi's internet goes through `wlan1`. Other saved
+WiFi: `LiveLaughLove` (not tied to a radio).
+
+If the USB adapter is unplugged, the Pi still starts its hotspot; it just has no
+internet. On a rare boot Linux could swap the two names (built-in = `wlan1`);
+then the hotspot wouldn't appear: unplug the adapter and reboot.
 
 ### Getting in
 
@@ -283,34 +291,24 @@ the Jetson's).
 - the Jetson, through the Pi: `ssh -J lucia@10.42.0.1 lucia@192.168.1.2` (a
   laptop on the hotspot can't reach the Jetson's cable directly)
 
-**Switching the Pi to a home WiFi** (for internet, e.g. to update):
-1. SSH in over the hotspot (above).
-2. Find the WiFi's name: `nmcli connection show` lists the saved ones.
-3. Run:
-   ```bash
-   sudo systemctl stop dnsmasq                  # the hotspot's address server - stop it first
-   sudo nmcli connection up "<WiFi name>" || sudo systemctl start dnsmasq
-   ```
-   Your session freezes and drops: the hotspot just went away. That's expected.
-4. Join your laptop to that same WiFi, then `ssh lucia@lucia.local` (the Pi
-   announces its name with avahi; not yet confirmed from the laptop). Otherwise
-   use the Pi's address on that network, from your router's device list. The
-   page is on port 8080 there too, e.g. `http://lucia.local:8080`.
+**Internet through the USB adapter** (setup, done 2026-11-29; to redo it or to
+use another WiFi, from an SSH session over the hotspot):
+```bash
+nmcli device                          # wlan0 = hotspot, wlan1 = the adapter
+sudo nmcli connection modify pi-ap connection.interface-name wlan0
+sudo nmcli connection modify "<WiFi name>" connection.interface-name wlan1
+sudo nmcli connection up "<WiFi name>"
+ping -c 3 github.com
+```
+None of this touches `wlan0`, so your session stays up. `nmcli device wifi list
+ifname wlan1` shows what the adapter can see (press `q` to leave the list). A new
+WiFi: `sudo nmcli device wifi connect "<name>" password "<pw>" ifname wlan1`.
 
-If the Pi can't join the WiFi (wrong password, out of range), NetworkManager
-goes back to the hotspot by itself within about a minute, and the
-`|| sudo systemctl start dnsmasq` restarts the hotspot's address server; join
-`lucia-control` again. If you ever see `lucia-control` but your laptop gets no
-address, `dnsmasq` is still stopped: reboot the Pi, or give the laptop the
-address `10.42.0.50/24` by hand, `ssh lucia@10.42.0.1`, and run
-`sudo systemctl start dnsmasq`.
-
-The Jetson keeps working while the Pi is on a home WiFi: it's on the Ethernet
-port, and the address the Pi gave it lasts 24 h.
-
-**Back to the hotspot:** `sudo reboot` (it always starts on its hotspot), or
-`sudo nmcli connection up pi-ap && sudo systemctl start dnsmasq` (the session
-drops; join `lucia-control`).
+**No USB adapter?** The old way still works, but the hotspot goes away
+meanwhile: `sudo nmcli connection up "<WiFi name>" ifname wlan0` (session drops;
+join that WiFi, `ssh lucia@lucia.local`), and `sudo reboot` to get the hotspot
+back. First remove `connection.interface-name` from that connection if it's set
+to `wlan1`.
 
 This can't lock you out: the Pi always has the hotspot to fall back on. Changing
 the Ethernet port's settings while you're connected through it can, which is
@@ -334,7 +332,12 @@ own network settings stay on "automatic". Set up on the Pi:
 
 - `Wired connection 1` (NetworkManager): `ipv4.method manual`,
   `ipv4.addresses 192.168.1.1/24`, `ipv4.never-default yes`.
-- `/etc/dnsmasq.conf` (the hotspot's DHCP server) got these lines. The `static`
+- `/etc/dnsmasq.conf` (the hotspot's DHCP server) got these lines, and on
+  2026-11-29 `bind-interfaces` became `bind-dynamic`. With `bind-interfaces`,
+  dnsmasq quit at boot whenever the Jetson was off (`unknown interface eth0`:
+  the port gets 192.168.1.1 only with a live cable), so laptops joining
+  `lucia-control` got no address. `bind-dynamic` starts anyway and picks eth0
+  up when the cable comes alive. The `static`
   range means only the Jetson's MAC gets an address, so the Pi can't hand out
   addresses if its port ever ends up on another network; no gateway or DNS is
   sent, so the Jetson keeps its own internet if it has any:
@@ -356,8 +359,11 @@ Check from the Pi: `cat /var/lib/misc/dnsmasq.leases` lists the Jetson,
 http://192.168.1.2:8080/stream.mjpg` prints 200 once the camera runs. To get into
 the Jetson: SSH into the Pi, then `ssh lucia@192.168.1.2`. If the Jetson came up
 before the Pi, unplug and replug its cable so it asks for an address again.
-Stopping `dnsmasq` (switching WiFi) doesn't cut the Jetson off: its address lasts
-24 h.
+Its address lasts 24 h, so a dnsmasq restart doesn't cut it off.
+
+**Laptop joins `lucia-control` but gets no address:** dnsmasq isn't running.
+`sudo journalctl -u dnsmasq -b --no-pager | tail` on the Pi shows why. To get in
+meanwhile, give the laptop `10.42.0.50/24` by hand and `ssh lucia@10.42.0.1`.
 
 **The camera on the page:** Camera → ⚙ → `192.168.1.2:8080`. The Pi relays it;
 a browser on the hotspot can't open `192.168.1.2` itself. Checked 2026-11-10:
@@ -372,6 +378,13 @@ restarts). Detection is slower in 5 W mode; with a proper 5 V 4 A supply, go
 back to full power with `sudo nvpmodel -m 0`. Tip: unplug the ZED before
 booting if it keeps switching off, so there's time to SSH in and change the
 mode; the sender picks the camera up within seconds of plugging it back in.
+
+2026-11-29: still on micro-USB power (no 5 V 4 A supply on hand), the stream
+came through torn (bands of shifted rows) and `dmesg` showed `soctherm: OC
+ALARM` every second, even in 5 W mode with the ZED on a powered USB hub. The
+Nano throttles itself and can't read the camera in time. Lighter load:
+`follow_sender.py --resolution VGA` (default HD720; sign detection scales with
+it; people far away are detected less reliably).
 
 **Never change the Ethernet settings while you're SSH'd in through that port**
 (2026-11-10: that locked Christian out). Check with `echo $SSH_CONNECTION`: it

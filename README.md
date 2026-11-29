@@ -186,16 +186,15 @@ tunes, including ones imported from MIDI files.
 To turn everything off, shut the Pi down properly (its power button, pressed twice) rather
 than pulling the plug.
 
-The full how-to (what each light means, the logs, updating the code, switching the Pi to
-another WiFi for internet, debugging): **[`docs/setup/ros2-pi.md`](docs/setup/ros2-pi.md)**.
+The full how-to (what each light means, the logs, updating the code, internet through the USB
+WiFi adapter, debugging): **[`docs/setup/ros2-pi.md`](docs/setup/ros2-pi.md)**.
 
 ## Network
 
 The robot brings up its own password-protected WiFi hotspot at every boot, so it needs no
 other network: laptops and phones join it to reach the control page. The hotspot has no
-internet; to update the code, the Pi is switched to a WiFi with internet for a while, and
-a reboot brings the hotspot back (see "Network modes" in
-[`ros2-pi.md`](docs/setup/ros2-pi.md)).
+internet; a second, USB WiFi adapter keeps the Pi on a WiFi with internet at the same
+time, for code updates (see "Network modes" in [`ros2-pi.md`](docs/setup/ros2-pi.md)).
 
 First-time hotspot setup on a fresh Pi: [`docs/Raspberry Pi Initial Setup.md`](docs/Raspberry%20Pi%20Initial%20Setup.md).
 
