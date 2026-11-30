@@ -434,6 +434,12 @@ same web page.
 - [ ] ZED on the Pi, still to try: distance at 1 / 2 / 3 m against a tape measure, the signs (`follow`, `stop`), two
   people, the load while mapping. The person's id was already 75 after a few minutes (close to the camera, cut off at
   the edges?): if signs don't fire reliably, make the ids steadier. Later: start/stop it from the page, label the card
+- [x] **The ZED is part of the robot** (2026-11-29, branch `refactor`, Christian's request): `docker/compose.yml` starts
+  it at boot with the robot's container (service `zed`; `src/zed_pi/compose.yml` is gone), and the page's camera card is
+  the **ZED camera**, with no address to type (`web_ui` parameter `camera_url`, default the ZED on the Pi). Header
+  light and telemetry say ZED. Checked here with stub ROS; not yet on the Pi
+- [ ] On the Pi: after `up -d` and a reboot, `docker ps` lists `lucia_zed_pi`; the card shows the picture by itself;
+  mapping still runs smoothly with the ZED always on (`top`: about half a core for it, at low priority)
 
 Flow: ZED 2 → Nano (finds people, reads the sign) → network → Pi node (`/person`, `/gesture`) → mission `follow`
 → `safety_gate` → wheels
