@@ -1,0 +1,10 @@
+# What the container installs next to mediapipe (Dockerfile), at the versions tested
+# 2026-11-29. mediapipe 1.2.3 itself goes in with --no-deps: it asks for the full
+# OpenCV build (desktop libraries) and sounddevice (audio, never loaded here);
+# the headless OpenCV below is all this uses.
+numpy==2.5.5
+opencv-contrib-python-headless==5.1.0.95
+absl-py==2.5.1
+flatbuffers==25.12.19
+matplotlib==3.11.2
+certifi

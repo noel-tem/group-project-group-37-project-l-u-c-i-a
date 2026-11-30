@@ -1,0 +1,20 @@
+# The ZED 2 on the Raspberry Pi (proof of concept); README.md has the steps.
+# From this folder:
+#   docker compose up -d --build    build (the first time: several minutes) and start
+#   docker compose logs -f          what it's doing (Ctrl+C leaves the log; it keeps running)
+#   docker compose down             stop
+services:
+  zed:
+    build: .
+    image: lucia/zed-pi:latest
+    container_name: lucia_zed_pi
+    network_mode: host                # video on the Pi's port 8090; detections to the page at 127.0.0.1:5005
+    init: true                        # passes "docker compose down" on, so the script lets go of the camera
+    restart: "no"                     # runs only when started by hand, never at boot
+    volumes:
+      - ../..:/repo:ro                # this checkout: zed_pi.py, and Ethan's follow_sender.py it reuses
+      - ${HOME}/zed-calib:/calib:ro   # the ZED's calibration file SN<serial>.conf (README.md, step 3)
+      - /dev:/dev                     # the ZED's /dev/videoN can change when it's replugged
+    device_cgroup_rules:
+      - 'c 81:* rmw'                  # video devices (the ZED); none of the robot's serial devices
+    command: nice -n 10 python3 /repo/src/zed_pi/zed_pi.py   # nice: mapping gets the CPU first
