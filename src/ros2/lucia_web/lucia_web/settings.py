@@ -210,6 +210,9 @@ def ros_params(s):
         'tof_node': {'ros__parameters': {
             'stop_distance_m': float(s['tof_stop']),
             'half_width_m': radius + CLEARANCE_MARGIN_M,     # its path: as wide as the robot, plus a little
+            # The obstacle / free-space clouds only feed Nav2's tof_layer: sent only while it's on
+            # (360 messages a second otherwise, received by both costmaps for nothing)
+            'map_obstacles': bool(s['tof_map']),
         }},
         'mission': {'ros__parameters': {
             'robot_radius_m': radius,

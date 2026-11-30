@@ -89,7 +89,8 @@ class TofNode(Node):
             z_max=self.declare_parameter('z_max_m', 0.45).value)
         self.radial = self.declare_parameter('radial', False).value
         # Obstacles and free space for Nav2's map (obstacles.py, nav2.yaml tof_layer)
-        self.map_obstacles = self.declare_parameter('map_obstacles', True).value
+        # Off unless Nav2's tof_layer is on (the page's "Low obstacles on the map" sets both)
+        self.map_obstacles = self.declare_parameter('map_obstacles', False).value
         self.mark_max_mm = self.declare_parameter('mark_max_mm', 1000).value
         self.free_max_mm = self.declare_parameter('free_max_mm', 1500).value
         self.floor_margin_mm = self.declare_parameter('floor_margin_mm', 100).value
@@ -171,8 +172,14 @@ class TofNode(Node):
         self.clock_sync = protocol.ClockSync()
         self.connected = False
         self.lock = threading.Lock()
+        self.near_sent = None   # the last value sent on tof/near
 
-        self.create_timer(1.0 / near_rate, self.publish_near)
+        # tof/near goes out at once when it changes (from the serial thread) and
+        # near_rate times a second regardless, so safety_gate can tell silence
+        # (a stopped node) from "nothing changed". It used to go out on every
+        # frame as well: 180 a second, each one a callback in safety_gate and
+        # web_ui, with the same value almost every time.
+        self.create_timer(1.0 / near_rate, lambda: self.publish_near(always=True))
         self.create_timer(1.0, self.publish_diagnostics)
         if self.publish_imu:
             self.create_timer(self.imu_warn_s, self.check_imu)
@@ -420,12 +427,18 @@ class TofNode(Node):
     def is_stale(self, s, now):
         return s.last_frame is None or now - s.last_frame > self.stale_timeout
 
-    def publish_near(self):
+    def publish_near(self, always=False):
+        """Send tof/near if it changed (always: send it anyway, the heartbeat).
+        Sent under the lock, so the serial thread and the timer can't send an
+        older value after a newer one."""
         now = time.monotonic()
         with self.lock:
             near = not self.connected or any(
                 s.near or self.is_stale(s, now) for s in self.sensors)
-        self.near_pub.publish(Bool(data=near))
+            if near == self.near_sent and not always:
+                return
+            self.near_sent = near
+            self.near_pub.publish(Bool(data=near))
 
     def publish_diagnostics(self):
         now = time.monotonic()

@@ -110,8 +110,9 @@ True when any of these holds:
 - the Pico is not connected.
 
 So false always means "all sensors are reporting and nothing is close". It is
-sent on every frame and at least 10 Hz, so a subscriber can also treat silence
-as a fault. Meant as a simple stop signal; for anything smarter, use the
+sent the moment it changes and 10 times a second regardless (`near_rate`), so
+a subscriber can also treat silence as a fault. (Until 2026-11-29 it also went
+out on every frame, about 180 a second, almost always with the same value.) Meant as a simple stop signal; for anything smarter, use the
 images.
 
 ### `imu/data`
@@ -161,13 +162,13 @@ and which Pico program sent them. View with `rqt_robot_monitor` or
 | `flip_h`, `flip_v` | false | mirror each image left/right or top/bottom |
 | `max_range` | 4.0 | m, reported in `Range.max_range` |
 | `stale_timeout` | 0.5 | s without a frame before a sensor counts as stale |
-| `near_rate` | 10.0 | Hz, minimum `tof/near` publish rate |
+| `near_rate` | 10.0 | Hz, `tof/near` heartbeat; a change is sent at once, between beats |
 | `stop_distance_m` | 0.15 | something in the path this far past the front of the Roomba = near (the page sets it) |
 | `half_width_m` | 0.25 | the path's half width (the page sets it from the robot radius + 2 cm) |
 | `front_m` | 0.17 | front of the Roomba from its middle |
 | `z_min_m`, `z_max_m` | 0.02, 0.45 | lower = floor, higher = it passes under |
 | `radial` | false | readings straight out from the face (corner zones read no longer than the middle ones facing a wall, 2026-11-10) |
-| `map_obstacles` | true | publish `tof/<name>/obstacles` and `free` |
+| `map_obstacles` | false | publish `tof/<name>/obstacles` and `free` (only Nav2's `tof_layer` reads them; the page's "Low obstacles on the map" turns both on) |
 | `mark_max_mm`, `free_max_mm` | 1000, 1500 | obstacles up to 1 m; nothing in range = free up to 1.5 m |
 | `floor_margin_mm` | 100 | bottom row: this much shorter than the floor = something on it |
 | `floor_mm_<name>` | `obstacles.FLOOR_MM` | each sensor's bottom-row floor distances (4 zones, mm); measured values live in `obstacles.py`, which the web page uses too |
@@ -212,7 +213,9 @@ obstacles and clears along the lines to the free points, but only from 0.7 m
 out. Its own layer, so the lidar's clearing, which passes over low things,
 can't erase them. Close to the robot a low object drops out of view, and its
 mark stays until the robot has moved away. The page's "Low obstacles on the
-map" turns the layer on (off by default until it's been tried on the robot).
+map" turns the layer on (off by default until it's been tried on the robot),
+and with it `map_obstacles`: with the layer off, `tof_node` doesn't send the
+clouds at all (they'd be 6 topics at 60 Hz that nothing uses).
 The node publishes where each sensor sits (`base_link` → `tof_<name>_link`).
 
 ## Low obstacles: what the sensors can't see

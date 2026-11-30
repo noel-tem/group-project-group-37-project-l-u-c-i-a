@@ -76,12 +76,14 @@ def test_ros_params_have_the_types_the_nodes_declared():
     assert mission['clearance_m'] == 0.25                   # robot radius + 2 cm, as before
     tof = p['tof_node']['ros__parameters']
     assert tof['stop_distance_m'] == 0.15 and tof['half_width_m'] == 0.25
+    assert tof['map_obstacles'] is False                    # the clouds only feed tof_layer: off with it
     local = p['local_costmap']['local_costmap']['ros__parameters']
     assert local['robot_radius'] == 0.23 and local['inflation_layer']['inflation_radius'] == 0.45
     assert local['tof_layer']['enabled'] is False          # off until it's been tried on the robot
     settings, _ = clean({'tof_map': True})
     glob = ros_params(settings)['global_costmap']['global_costmap']['ros__parameters']
     assert glob['tof_layer']['enabled'] is True
+    assert ros_params(settings)['tof_node']['ros__parameters']['map_obstacles'] is True
 
 
 def test_params_yaml_is_plain_yaml_without_aliases():

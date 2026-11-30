@@ -8,7 +8,7 @@ tof_node:
     flip_v: false               # mirror each image top/bottom
     max_range: 4.0              # m, Range.max_range
     stale_timeout: 0.5          # s without a frame before tof/near goes true
-    near_rate: 10.0             # Hz, tof/near is also sent on every frame
+    near_rate: 10.0             # Hz, tof/near heartbeat; a change is sent at once
     # Near = something in the robot's path (lucia_tof/zones.py, where the sensors sit):
     stop_distance_m: 0.15       # this far past the front of the Roomba (the page's "ToF stop distance")
     front_m: 0.17               # front of the Roomba from its middle (34 cm across)
@@ -17,7 +17,9 @@ tof_node:
     z_max_m: 0.45               # higher = it passes under
     radial: false               # readings straight out from the face (wall test 2026-11-10)
     # Obstacles and free space for Nav2's map (lucia_tof/obstacles.py, nav2.yaml tof_layer)
-    map_obstacles: true
+    # Only Nav2's tof_layer reads these, and it's off by default (nav2.yaml), so they're off too;
+    # the page's "Low obstacles on the map" turns both on together (lucia_web settings.py)
+    map_obstacles: false
     mark_max_mm: 1000           # obstacles up to 1 m out
     free_max_mm: 1500           # "nothing in range" = free up to 1.5 m
     floor_margin_mm: 100        # bottom row: this much shorter than the floor = something on it
