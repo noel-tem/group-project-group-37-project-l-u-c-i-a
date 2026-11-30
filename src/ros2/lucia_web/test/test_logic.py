@@ -182,6 +182,30 @@ def test_mapped_area():
     assert mapped_area_m2([-1, 0, 10, 25, 26, 100], 0.05) == pytest.approx(3 * 0.0025)
 
 
+def _encode_grid_loop(data):
+    """The original per-cell rule, kept here to check the fast path against."""
+    return bytes(255 if v < 0 else min(int(v), 100) for v in data)
+
+
+def test_encode_grid_fast_path_matches_the_loop():
+    import array
+    import random
+    every = list(range(-128, 128))                          # every value an int8 cell can hold
+    rng = random.Random(4)
+    big = [rng.choice((-1, -1, 0, 0, 0, 25, 26, 65, 100, 101, 127, -128)) for _ in range(50_000)]
+    for cells in (every, big):
+        expected = _encode_grid_loop(cells)
+        assert encode_grid(array.array('b', cells)) == expected        # how rclpy hands it over
+        assert encode_grid(cells) == expected                          # a plain list
+        free = sum(1 for v in cells if 0 <= v <= 25) * 0.0025
+        assert mapped_area_m2(array.array('b', cells), 0.05) == pytest.approx(free)
+        assert mapped_area_m2(cells, 0.05) == pytest.approx(free)
+    # Not int8: the plain loop decides, as before
+    assert encode_grid([300, -5, 50.0]) == bytes([100, 255, 50])
+    assert encode_grid(bytes([255, 7])) == bytes([100, 7])
+    assert mapped_area_m2([0.5, 30, -1], 1.0) == pytest.approx(1.0)
+
+
 def test_proc_parsers():
     assert parse_temp('46000\n') == 46.0
     assert parse_temp('') is None and parse_temp(None) is None

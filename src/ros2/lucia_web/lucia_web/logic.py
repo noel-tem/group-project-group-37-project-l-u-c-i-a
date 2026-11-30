@@ -4,6 +4,7 @@ logic.py
 Pure helpers for the web UI, kept free of ROS so they can be tested anywhere.
 """
 
+import array
 import json
 import math
 import os
@@ -51,11 +52,36 @@ def topic_status(age_s):
     return 'ok'
 
 
+# Signed byte (as its unsigned value) -> what the page gets: 0..100 as they are,
+# above 100 as 100, negative (unknown) as 255. Same rule as the loop in encode_grid.
+_GRID_BYTES = bytes(255 if b >= 128 else min(b, 100) for b in range(256))
+
+
+def _int8_bytes(data):
+    """
+    The cells as raw signed bytes (bytes() of an int8 array), or None if they
+    aren't all whole numbers from -128 to 127. rclpy hands OccupancyGrid data
+    over as array('b'), which is used as it is: a map is up to a few hundred
+    thousand cells, too many for a Python loop every update on the Pi.
+    """
+    if isinstance(data, array.array) and data.typecode == 'b':
+        return data.tobytes()
+    if isinstance(data, (bytes, bytearray, str)):
+        return None                 # 0..255, not signed: the plain loop decides
+    try:
+        return array.array('b', data).tobytes()
+    except (TypeError, OverflowError):
+        return None
+
+
 def encode_grid(data):
     """
     OccupancyGrid data (-1 unknown, 0..100 occupied %) as one byte per cell,
     with unknown as 255, so the browser can unpack it from base64.
     """
+    raw = _int8_bytes(data)
+    if raw is not None:
+        return raw.translate(_GRID_BYTES)
     return bytes(255 if v < 0 else min(int(v), 100) for v in data)
 
 
@@ -323,9 +349,17 @@ class Trail:
         return speed if speed <= self.max_speed_mps else None
 
 
+_FREE_BYTES = bytes(range(FREE_MAX + 1))
+
+
 def mapped_area_m2(data, resolution):
     """Open floor in the map, in square meters."""
-    return sum(1 for v in data if 0 <= v <= FREE_MAX) * resolution * resolution
+    raw = _int8_bytes(data)
+    if raw is not None:
+        free = len(raw) - len(raw.translate(None, _FREE_BYTES))     # cells 0..FREE_MAX
+    else:
+        free = sum(1 for v in data if 0 <= v <= FREE_MAX)
+    return free * resolution * resolution
 
 
 def parse_temp(text):
