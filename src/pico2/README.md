@@ -70,6 +70,22 @@ reads either.
 If `mpremote` hangs because the Pico is busy streaming, press Ctrl+C, replug
 the Pico and try again right away.
 
+## Which readings count (2026-11-29)
+
+Set in the configuration block of `main.py`:
+
+- `VALID_STATUSES = (5, 9)`: a zone's distance is sent only if its target
+  status is 5 (valid) or 9 (valid, large pulse); anything else is sent as -1.
+  Until 2026-11-29 only 5 counted.
+- `TARGET_ORDER = TARGET_ORDER_CLOSEST`: each zone reports the nearest thing it
+  sees, not the sensor's default, the strongest. Each sensor logs it at startup
+  (`left sensor: target order closest`).
+- `STATUS_REPORT_S = 30`: every 30 s, one `# zone status …` line with how often
+  each status came up per sensor (`tof_node` logs it as `pico: …`; `tof_check`
+  shows it as "pico says").
+
+How to check what they change: [docs/setup/tof-accuracy-test.md](../../docs/setup/tof-accuracy-test.md).
+
 ## Demo on a PC
 
 ```sh

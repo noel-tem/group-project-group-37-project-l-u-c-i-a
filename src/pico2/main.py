@@ -4,7 +4,8 @@
 # main.py to run on boot; see README.md for the files it needs.
 #
 # Protocol:
-#   "# <text>\n"   status / log text, sent during setup
+#   "# <text>\n"   status / log text: during setup, then the zone-status report
+#                  every STATUS_REPORT_S seconds
 #   binary packets, each sent as soon as its sensor has new data. All fields
 #   little-endian. Every packet starts with the same 11-byte header:
 #     offset  size  field
@@ -24,6 +25,7 @@
 #     flags bit 0 = FLAG_NEAR (a valid zone is under NEAR_MM)
 #         11     2  int16 nearest valid distance in mm, -1 = no valid zone
 #         13    32  16 x int16 distance in mm, row major, -1 = invalid zone
+#                   (a zone whose target status isn't in VALID_STATUSES)
 #         45     2  CRC
 #
 #   IMU packet, 53 bytes, one per game rotation vector report (IMU_HZ).
@@ -46,7 +48,7 @@
 import struct
 import sys
 from array import array
-from time import sleep_ms, ticks_add, ticks_ms
+from time import sleep_ms, ticks_add, ticks_diff, ticks_ms
 
 import machine
 from machine import I2C, Pin
@@ -55,7 +57,9 @@ from vl53l5cx import (
     DATA_DISTANCE_MM,
     DATA_TARGET_STATUS,
     STATUS_VALID,
+    STATUS_VALID_LARGE_PULSE,
     RESOLUTION_4X4,
+    TARGET_ORDER_CLOSEST,
 )
 
 # --- Configuration ---------------------------------------------------------
@@ -76,6 +80,27 @@ SENSORS = [
 DEFAULT_ADDR = 0x29
 
 RANGING_FREQ = 60         # Hz (max 60 for 4x4)
+
+# Which zone readings count. Each zone comes with a target status; ST's
+# user manual for the sensor (UM2884) counts 5 (valid) and 9 (valid, large
+# pulse: often a close or shiny target, or two merged) as fully valid, and so
+# does the vl53l5cx library's own demo. Until 2026-11-29 only 5 was kept, so
+# a status-9 reading became "nothing there" (-1): ignored by the stop, and
+# open floor on Nav2's map. Every other status (no target, sigma or signal too
+# low, wrap-around not done, ...) stays -1.
+VALID_STATUSES = (STATUS_VALID, STATUS_VALID_LARGE_PULSE)
+
+# Which target a zone reports when it sees more than one. The sensor's
+# default is the strongest return, so a thin or dark thing (a chair leg, a
+# cable, a black shoe) in front of a bright wall can lose to the wall and the
+# zone reads the wall. Closest suits obstacle detection (2026-11-29).
+# TARGET_ORDER_STRONGEST (from vl53l5cx) is the old behavior, to compare.
+TARGET_ORDER = TARGET_ORDER_CLOSEST
+
+# Every this many seconds, log how often each target status came up per
+# sensor (one "# zone status ..." line), to see what VALID_STATUSES keeps and
+# drops. 0 = never.
+STATUS_REPORT_S = 30
 
 # BNO08X IMU on I2C1 (GP2 = SDA, GP3 = SCL), INT on GP16. RST is not
 # connected, so the driver resets it over I2C. Its address depends on the
@@ -204,6 +229,9 @@ def setup_sensors(i2c):
         tof.init()
         tof.resolution = RESOLUTION_4X4
         tof.ranging_freq = RANGING_FREQ
+        tof.target_order = TARGET_ORDER
+        log("{} sensor: target order {}".format(
+            name, {1: "closest", 2: "strongest"}.get(tof.target_order, tof.target_order)))
         sensors.append((name, tof))
 
     for _, tof in sensors:
@@ -239,9 +267,11 @@ def setup_imu():
     return bno
 
 
-def send_frame(out, pkt, idx, seq, results):
+def send_frame(out, pkt, idx, seq, results, counts=None):
     # Builds the packet in pkt (a reused TOF_PACKET_LEN bytearray) and writes
-    # it. Returns True if the frame is near, for the stop output.
+    # it. Returns True if the frame is near, for the stop output. counts: an
+    # array of 256 per-status tallies for this sensor (the status report), or
+    # None.
     stamp = ticks_ms()
     # Result lists can be longer than the resolution; only the first ZONES
     # are measured.
@@ -249,7 +279,10 @@ def send_frame(out, pkt, idx, seq, results):
     status = results.target_status
     nearest = -1
     for i in range(ZONES):
-        if status[i] != STATUS_VALID:
+        s = status[i]
+        if counts is not None:
+            counts[s] += 1
+        if s not in VALID_STATUSES:
             dist[i] = -1
         elif nearest < 0 or dist[i] < nearest:
             nearest = dist[i]
@@ -277,6 +310,19 @@ def send_imu(out, pkt, seq, bno, gyro, accel):
                      gyro[0], gyro[1], gyro[2], accel[0], accel[1], accel[2])
     struct.pack_into("<H", pkt, IMU_PACKET_LEN - 2, crc16(pkt, 2, IMU_PACKET_LEN - 2))
     out.write(pkt)
+
+
+def status_report(sensors, counts):
+    # One log line: each sensor's target-status tallies since the last report
+    # (status:count, most common first), then clears them.
+    parts = []
+    for (name, _), c in zip(sensors, counts):
+        seen = sorted(((c[s], s) for s in range(256) if c[s]), reverse=True)
+        parts.append("{} {}".format(name, " ".join("{}:{}".format(s, n) for n, s in seen) or "-"))
+        for s in range(256):
+            c[s] = 0
+    log("zone status, last {} s (kept: {}): {}".format(
+        STATUS_REPORT_S, "/".join(str(s) for s in VALID_STATUSES), " | ".join(parts)))
 
 
 def main():
@@ -309,15 +355,21 @@ def main():
     imu_pkt = bytearray(IMU_PACKET_LEN)
     imu_seq = 0
     gyro = accel = (0.0, 0.0, 0.0, 0, 0.0)
+    counts = [array("I", [0] * 256) for _ in sensors] if STATUS_REPORT_S else [None] * len(sensors)
+    report_at = ticks_add(ticks_ms(), STATUS_REPORT_S * 1000)
     while True:
         # Sensors are not synchronized, so send each one as soon as it is
         # ready instead of waiting for all of them.
         for idx, (_, tof) in enumerate(sensors):
             if tof.check_data_ready():
-                near[idx] = send_frame(out, pkt, idx, seqs[idx], tof.get_ranging_data())
+                near[idx] = send_frame(out, pkt, idx, seqs[idx], tof.get_ranging_data(), counts[idx])
                 seqs[idx] = (seqs[idx] + 1) & 0xFFFF
                 if stop:
                     stop.value(STOP_ACTIVE if any(near) else 1 - STOP_ACTIVE)
+
+        if STATUS_REPORT_S and sensors and ticks_diff(ticks_ms(), report_at) >= 0:
+            status_report(sensors, counts)
+            report_at = ticks_add(report_at, STATUS_REPORT_S * 1000)
 
         if bno is not None:
             bno.update_sensors()

@@ -197,6 +197,10 @@ glitch, each sensor's 4x4 grid in mm (-1 = no reading, row 0 at the top), the
 IMU's rate and anything the Pico printed. For the hand test, hold a hand about
 15 cm in front of one sensor at a time: only that one should drop and say NEAR.
 
+Checking the distances against a tape measure, and what the Pico's reading
+settings change (which target statuses count, closest-first):
+[docs/setup/tof-accuracy-test.md](../../../docs/setup/tof-accuracy-test.md).
+
 ## On Nav2's map: `tof/<name>/obstacles` and `tof/<name>/free`
 
 Each frame, every zone becomes one point in the sensor's frame

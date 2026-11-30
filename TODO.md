@@ -215,6 +215,12 @@ Decided 2026-10-16: built on the **ToF distance sensors** the team is implementi
 - [ ] On the robot: Nav2 starts with `tof_layer` (Logs: no costmap errors); with it on, the robot still drives
   through open space (no ghost obstacles from the floor); a shoe or box lower than the lidar in its way gets
   planned around in Explore / goto
+- [x] Pico update for accuracy (2026-11-29, branch `refactor`, `src/pico2/main.py`): zones with target status 9
+  ("valid, large pulse") are kept, not only 5; each zone reports the closest target, not the strongest; a
+  `zone status` count every 30 s. Checked under CPython with a fake sensor; not yet loaded on the robot's Pico
+- [ ] On the robot: `docs/setup/tof-accuracy-test.md` (before / after: floor, a board at 15-100 cm, a thin dark
+  object in front of a wall, the hand test). Then a per-sensor offset if needed, and new `FLOOR_MM` if the floor
+  reads differently with closest-first (until then keep "Low obstacles on the map" off)
 - [ ] Noel's known gaps (`lucia_tof/README.md`): image orientation (`flip_h` / `flip_v`) and radial vs.
   straight-ahead distance not checked; no `base_link`→`tof_*_link` transforms yet
 - [ ] Test it on its own, driving by keyboard toward a wall, before Explore relies on it
