@@ -38,6 +38,37 @@ MOUNTS = {
     'right': Mount(_MIDDLE_X - _SIDE_BACK, -_SIDE_OUT, 0.254, -72.5),
 }
 
+# Distance correction per sensor, from tape-measure checks
+# (docs/setup/tof-accuracy-test.md): real distance = offset_mm + scale * reading,
+# both in mm. Used only where it brings a reading closer, never farther: for the
+# stop, thinking something is closer than it is is the safe mistake (it stops a
+# little early). The stop counts a zone as read or as corrected (in_the_way), so a
+# correction can add stops but never remove one. (0.0, 1.0) = no correction. tof.yaml can override them
+# (correction_<name>: [offset_mm, scale]).
+#
+# middle (2026-11-29, Christian: flat cabinet door square in front, tape from the
+# sensor's face, 6 / 12 / 18 / 24 / 30 in, means of the valid middle four zones):
+# read 212 / 345 / 492 / 610 / 756 mm for 152 / 305 / 457 / 610 / 762 mm, i.e.
+# about 6 cm too long at 15 cm, right from about 60 cm. The line fits all five
+# within 1 cm. Readings from 686 mm up are left as they are. The same sensor
+# read about 1.5 cm differently after the Pico restarted, so expect +-1.5 cm.
+CORRECTION = {
+    'left': (0.0, 1.0),         # not measured yet
+    'middle': (-86.5, 1.126),
+    'right': (0.0, 1.0),        # not measured yet
+}
+NO_CORRECTION = (0.0, 1.0)
+
+
+def corrected_mm(d, correction):
+    """One zone's reading (mm) with its sensor's correction: never farther than
+    it read, never below 0. -1 (no reading) stays -1."""
+    if d < 0 or correction is None:
+        return d
+    offset, scale = correction
+    return max(0, min(d, int(round(offset + scale * d))))
+
+
 StopBox = namedtuple('StopBox', 'front ahead half_width z_min z_max')
 StopBox.__doc__ = """The space the robot would drive into next (m, base_link):
 x from `front` to `front + ahead`, |y| up to `half_width`, z from `z_min` (above
@@ -83,10 +114,19 @@ def in_box(point, box):
             and box.z_min <= z <= box.z_max)
 
 
-def in_the_way(distances_mm, mount, box, min_mm=20, radial=True):
-    """True if any believable reading (>= min_mm) of this frame is in the box.
-    distances_mm in image order, -1 = no reading."""
+def in_the_way(distances_mm, mount, box, min_mm=20, radial=True, correction=None):
+    """True if any believable reading (>= min_mm, as it came from the sensor) of
+    this frame is in the box, as read or with its sensor's correction
+    (corrected_mm; None = as read only). Either one counts, so the correction
+    can only add stops, never take one away: below the distances it was
+    measured at, it could otherwise move something real behind the Roomba's
+    front, out of the box. distances_mm in image order, -1 = no reading."""
     for i, d in enumerate(distances_mm):
-        if d >= min_mm and in_box(zone_point(i, d / 1000.0, mount, radial), box):
+        if d < min_mm:
+            continue
+        if in_box(zone_point(i, d / 1000.0, mount, radial), box):
+            return True
+        c = corrected_mm(d, correction)
+        if c != d and in_box(zone_point(i, c / 1000.0, mount, radial), box):
             return True
     return False

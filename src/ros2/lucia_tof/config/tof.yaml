@@ -16,6 +16,8 @@ tof_node:
     z_min_m: 0.02               # lower = the floor
     z_max_m: 0.45               # higher = it passes under
     radial: false               # readings straight out from the face (wall test 2026-11-10)
+    # Distance corrections for the stop are in lucia_tof/zones.py (CORRECTION: the middle sensor's,
+    # from tape-measure checks 2026-11-29); correction_<name>: [offset_mm, scale] here overrides one.
     # Obstacles and free space for Nav2's map (lucia_tof/obstacles.py, nav2.yaml tof_layer)
     # Only Nav2's tof_layer reads these, and it's off by default (nav2.yaml), so they're off too;
     # the page's "Low obstacles on the map" turns both on together (lucia_web settings.py)

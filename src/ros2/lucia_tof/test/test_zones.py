@@ -91,3 +91,38 @@ def test_filter_goes_by_the_in_the_way_answer_but_covered_always_counts():
     f = NearFilter(frames=1)
     assert f.update([150] * 16, frame_near=False) == (150, False)   # close but beside the robot
     assert f.update([5] * 16, frame_near=False)[1] is True          # covered: can't see
+
+
+def test_correction_only_ever_closer():
+    mid = zones.CORRECTION['middle']
+    assert zones.corrected_mm(-1, mid) == -1                       # no reading stays no reading
+    assert abs(zones.corrected_mm(278, mid) - 226) <= 1            # the stop edge: read 278, really 226
+    assert abs(zones.corrected_mm(212, mid) - 152) <= 1            # 6 in, as measured
+    assert zones.corrected_mm(900, mid) == 900                     # far: never made longer
+    assert zones.corrected_mm(50, mid) == 0                        # never below 0
+    assert zones.corrected_mm(300, zones.NO_CORRECTION) == 300
+    assert zones.corrected_mm(300, None) == 300
+    for d in range(0, 4000, 7):
+        assert 0 <= zones.corrected_mm(d, mid) <= d
+
+
+def test_correction_moves_the_stop_back_to_15_cm():
+    # Something straight ahead of the middle sensor, really 21 cm from it (13 cm past the
+    # Roomba's front, inside the 15 cm stop zone): the sensor reads about 26 cm.
+    box = zones.StopBox(front=zones.ROOMBA_FRONT_M, ahead=0.15, half_width=0.25, z_min=0.02, z_max=0.45)
+    reading = round(76.8 + 0.888 * 210)
+    frame = [-1] * 16
+    frame[5] = frame[6] = frame[9] = frame[10] = reading           # the middle four zones
+    mount = zones.MOUNTS['middle']
+    assert not zones.in_the_way(frame, mount, box, radial=False)   # as read: looks 26 cm away, outside
+    assert zones.in_the_way(frame, mount, box, radial=False, correction=zones.CORRECTION['middle'])
+    # Very close: the line (measured from 15 cm out) would put this behind the Roomba's front,
+    # out of the box; as read it's in the box, and that still counts
+    frame = [-1] * 16
+    frame[5] = 100
+    assert zones.corrected_mm(100, zones.CORRECTION['middle']) < 76
+    assert zones.in_the_way(frame, mount, box, radial=False, correction=zones.CORRECTION['middle'])
+    # Glitch readings (under min_mm as read) stay out, whatever the correction does
+    frame = [-1] * 16
+    frame[5] = 15
+    assert not zones.in_the_way(frame, mount, box, radial=False, correction=zones.CORRECTION['middle'])

@@ -56,7 +56,9 @@ def check(read, seconds, clock=time.monotonic, out=print, min_mm=20, stop_m=0.15
                 frames[i] += 1
                 if 0 < too_close(item.distances, min_mm) < COVERED_ZONES:
                     glitches[i] += 1
-                in_way = zones.in_the_way(item.distances, zones.MOUNTS[NAMES[i]], box, min_mm)
+                # As tof_node decides it: distances straight out from the face (tof.yaml radial: false)
+                in_way = zones.in_the_way(item.distances, zones.MOUNTS[NAMES[i]], box, min_mm,
+                                          radial=False, correction=zones.CORRECTION[NAMES[i]])
                 last[i] = (item,) + filters[i].update(item.distances, in_way)
                 for z, d in enumerate(item.distances):
                     if d >= min_mm:

@@ -218,6 +218,11 @@ Decided 2026-10-16: built on the **ToF distance sensors** the team is implementi
 - [x] Pico update for accuracy (2026-11-29, branch `refactor`, `src/pico2/main.py`): zones with target status 9
   ("valid, large pulse") are kept, not only 5; each zone reports the closest target, not the strongest; a
   `zone status` count every 30 s. Checked under CPython with a fake sensor; not yet loaded on the robot's Pico
+- [x] Middle sensor measured (2026-11-29, flat cabinet door, 6-30 in): about 6 cm too long at 15 cm, right from
+  60 cm. Correction for the stop in `zones.CORRECTION` (only ever closer; in the path as read *or* corrected
+  counts), so the 15 cm stop distance is really 15 cm (was about 9). Pico update loaded on the robot the same
+  day: status-9 zones are 2-5% of the side sensors' readings. Results: `docs/setup/tof-accuracy-test.md`
+- [ ] Left and right sensors the same way (6-30 in, board square to each), then their corrections
 - [ ] On the robot: `docs/setup/tof-accuracy-test.md` (before / after: floor, a board at 15-100 cm, a thin dark
   object in front of a wall, the hand test). Then a per-sensor offset if needed, and new `FLOOR_MM` if the floor
   reads differently with closest-first (until then keep "Low obstacles on the map" off)

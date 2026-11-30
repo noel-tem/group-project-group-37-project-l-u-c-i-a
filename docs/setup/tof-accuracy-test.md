@@ -110,6 +110,34 @@ Repeat Part A, steps 1–4, with everything in the same places. Also keep one
 Then start mapping as usual and check the page: the ToF light is green, the
 radar shows the three fans, and Logs has a `pico: # zone status …` line every 30 s.
 
+## Results so far
+
+**2026-11-29**, middle sensor, a flat cabinet door square in front of it, tape from
+the sensor's face (Part A, before the Pico update; the update didn't change these
+readings: the same zones read the same before and after it):
+
+| Board at | Tape (mm) | Middle four zones (mm) | Mean | Difference |
+|---|---|---|---|---|
+| 6 in | 152 | 199 215 -1 221 | 212 | +60 |
+| 12 in | 305 | 334 345 344 357 | 345 | +40 |
+| 18 in | 457 | -1 491 -1 492 | 492 | +35 |
+| 24 in | 610 | 597 624 598 622 | 610 | 0 |
+| 30 in | 762 | 746 776 740 761 | 756 | -6 |
+
+One line fits all five within 1 cm: real = -86.5 mm + 1.126 x reading. It's in
+`lucia_tof/zones.py` (`CORRECTION['middle']`) and used for the stop only, and only
+where it brings a reading closer; a zone stops the robot if it's in the path as read
+or as corrected. With it, the 15 cm stop distance really is 15 cm past the Roomba's
+front (before: about 9 cm). The right half of the view read about 2.5 cm farther
+than the left at every distance: the sensor may be turned about 10 degrees on the
+bracket; not corrected. Expect about +-1.5 cm: the readings shifted that much
+after a Pico restart. Left and right sensors: not measured yet (no correction).
+
+Floor, open space (bottom rows, before the update): left 739 770 697 711, middle
+618 589 635 635, right 544 528 542 551. Zone status after the update (board at 6 in,
+30 s): left 84% status 5, 5% status 9 (now kept), 9% no target; middle 19% / 0% / 82%;
+right 77% / 2% / 17%.
+
 ## What to send back
 
 A table per sensor, before and after:

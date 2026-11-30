@@ -104,7 +104,10 @@ True when any of these holds:
   changes after `near_frames` (3) frames in a row agree, about 50 ms. On the
   robot the middle sensor sent "0 mm" with nothing in front of it (2026-11-10),
   which used to count as near and would have stopped the robot for nothing.
-  The Pico's own near flag isn't used;
+  The Pico's own near flag isn't used. Each sensor's distances can be
+  corrected for this (`zones.CORRECTION`, from tape-measure checks: the middle
+  sensor read about 6 cm long at 15 cm, 2026-11-29); a zone counts if it's in
+  the path as read or as corrected, so a correction only ever adds stops;
 - some sensor has sent no frame for `stale_timeout` (0.5 s), including at
   startup before the first frame;
 - the Pico is not connected.

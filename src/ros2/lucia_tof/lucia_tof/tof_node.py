@@ -116,6 +116,16 @@ class TofNode(Node):
         self.near_filters = [NearFilter(self.near_mm, self.near_frames, self.min_range_mm)
                              for _ in names]
         self.mounts = [zones.MOUNTS.get(n) for n in names]
+        # Each sensor's distance correction for the stop (zones.CORRECTION; tof.yaml can override:
+        # correction_<name>: [offset_mm, scale])
+        self.corrections = [
+            tuple(float(v) for v in self.declare_parameter(
+                'correction_' + n, list(zones.CORRECTION.get(n, zones.NO_CORRECTION))).value)
+            for n in names]
+        for n, c in zip(names, self.corrections):
+            if c != zones.NO_CORRECTION:
+                self.get_logger().info('ToF stop: {} sensor distances corrected: real = {:.1f} mm + {:.3f} x reading '
+                                       '(only ever closer)'.format(n, c[0], c[1]))
         # Bottom-row floor distances per sensor (obstacles.FLOOR_MM; tof.yaml can override)
         self.floor_rows = [
             list(self.declare_parameter('floor_mm_' + n, obstacles.FLOOR_MM[n]).value)
@@ -243,7 +253,7 @@ class TofNode(Node):
         image = [pkt.distances[i] for i in self.zone_map]     # image order (zones.py)
         mount = self.mounts[pkt.sensor]
         in_way = None if mount is None else zones.in_the_way(
-            image, mount, self.stop_box, self.min_range_mm, self.radial)
+            image, mount, self.stop_box, self.min_range_mm, self.radial, self.corrections[pkt.sensor])
         nearest_mm, near = self.near_filters[pkt.sensor].update(pkt.distances, in_way)
         stamp = Time(nanoseconds=self.clock_sync.stamp(pkt.ticks_ms, recv_ns)).to_msg()
 
