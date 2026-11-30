@@ -420,9 +420,20 @@ same web page.
   2026-11-29, ZED on a powered hub, Nano on micro-USB in 5 W mode: the camera works but the stream comes through
   torn (bands of shifted rows), `OC ALARM` every second. The USB link is fine (SuperSpeed, no errors); the Nano
   throttles itself. No 5 V 4 A barrel supply on hand, so micro-USB is it for now
-- [ ] Try `follow_sender.py --resolution VGA` on the Jetson (added 2026-11-29, default HD720): clean stream? Fewer
-  `OC ALARM`s? Does the sign still fire (its pixel margin scales with the picture)? Tell Ethan
+- [x] Tried `follow_sender.py --resolution VGA` (added 2026-11-29, default HD720): **no help on micro-USB**. The
+  Nano restarted while the camera started, then no picture at all, `OC ALARM` went on and the ZED threw USB
+  errors (`uvcvideo: Non-zero status (-71)`). Back on HD720 (torn but a picture). Only more power fixes it. The
+  option stays (untested with proper power). Unplugging the ZED while the script runs trips the camera driver
+  (kernel trace, ZED gone from `lsusb` until a restart): `sudo systemctl stop follow_sender.service` first
 - [ ] Sign test: does a raised hand at 1.5-2 m stay in view and fire `follow`?
+- [x] **The ZED on the Pi itself** (proof of concept, branch `zed-on-pi`, 2026-11-29; not merged): with the Jetson
+  short of power, `src/zed_pi/` reads the ZED as a plain USB camera on the Pi (powered USB 3 hub, blue port) and runs
+  MediaPipe Pose on the Pi's CPU in its own container, with distance from the two eyes and Ethan's sign rule and
+  message format. On the Pi: 10 pictures/s (the cap; camera 15/s), pose ~56 ms, ~63 ms per picture, a person at
+  0.75 m measured steadily. On the page: Camera ⚙ → `127.0.0.1:8090`. Steps: `src/zed_pi/README.md` on that branch
+- [ ] ZED on the Pi, still to try: distance at 1 / 2 / 3 m against a tape measure, the signs (`follow`, `stop`), two
+  people, the load while mapping. The person's id was already 75 after a few minutes (close to the camera, cut off at
+  the edges?): if signs don't fire reliably, make the ids steadier. Later: start/stop it from the page, label the card
 
 Flow: ZED 2 → Nano (finds people, reads the sign) → network → Pi node (`/person`, `/gesture`) → mission `follow`
 → `safety_gate` → wheels

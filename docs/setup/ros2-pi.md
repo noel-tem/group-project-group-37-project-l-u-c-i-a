@@ -382,9 +382,11 @@ mode; the sender picks the camera up within seconds of plugging it back in.
 2026-11-29: still on micro-USB power (no 5 V 4 A supply on hand), the stream
 came through torn (bands of shifted rows) and `dmesg` showed `soctherm: OC
 ALARM` every second, even in 5 W mode with the ZED on a powered USB hub. The
-Nano throttles itself and can't read the camera in time. Lighter load:
-`follow_sender.py --resolution VGA` (default HD720; sign detection scales with
-it; people far away are detected less reliably).
+Nano throttles itself and can't read the camera in time. `follow_sender.py
+--resolution VGA` (default HD720) didn't help: still `OC ALARM`, USB errors
+(`uvcvideo: Non-zero status (-71)`) and no picture at all. Only more power
+fixes it. Before unplugging the ZED, `sudo systemctl stop follow_sender.service`
+(pulling it while the script runs trips the camera driver until a restart).
 
 **Never change the Ethernet settings while you're SSH'd in through that port**
 (2026-11-10: that locked Christian out). Check with `echo $SSH_CONNECTION`: it
