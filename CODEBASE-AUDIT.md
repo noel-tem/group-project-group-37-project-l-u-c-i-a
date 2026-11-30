@@ -73,7 +73,7 @@ What was done on `refactor` (each one its own commit, all tests passing):
 | ↳ Nav2: `controller_server`, `planner_server`, `behavior_server`, `bt_navigator`, `lifecycle_manager_navigation` | nav launch (unless `use_nav:=false`) | | | |
 | ↳ `mission` (lucia_nav) | nav launch | none | | |
 | `map_saver_cli` | web_ui **Save map** (subprocess, 30 s timeout) | | | `/maps/<name>.png/.yaml` |
-| `zed_pi.py` (container `lucia_zed_pi`) | by hand (`src/zed_pi/compose.yml`, `nice 10`, not at boot) | camera grabber, MJPEG server | `/dev/videoN`, TCP 8090 (all interfaces), UDP out to 127.0.0.1:5005 | `~/zed-calib` (read-only) |
+| `zed_pi.py` (container `lucia_zed_pi`) | `docker/compose.yml` service `zed` at boot (since 2026-11-29, after this audit; was by hand from `src/zed_pi/compose.yml`), `nice 10` | camera grabber, MJPEG server | `/dev/videoN`, TCP 8090 (all interfaces), UDP out to 127.0.0.1:5005 | `~/zed-calib` (read-only) |
 
 Container networking is `network_mode: host`, with `ROS_DOMAIN_ID=42`. Discovery
 range is not set, so ROS 2 traffic can leave the Pi on every interface.
@@ -177,10 +177,10 @@ Status: **A** active (normal run), **O** optional (a setting or by hand),
 | 35 | Speed slider → Nav2 `speed_limit` | web_ui | | | A | test_logic | |
 | 36 | Save map, list/download maps | web_ui `save_map` (`map_saver_cli`) | page | | A | test_logic (names) | |
 | 37 | Horn, built-in and saved tunes, MIDI import | `tunes.py`, web_ui | page | | A | test_tunes | |
-| 38 | Camera relay (MJPEG through the Pi) | web_ui `_relay_camera`, `logic.camera_url` | page camera card | | A | test_logic | camera |
+| 38 | Camera relay (MJPEG through the Pi), fixed to the ZED on the Pi (`camera_url` parameter; the page's typed address went 2026-11-29) | web_ui `_relay_camera`, `logic.camera_url` | page camera card | | A | test_logic | camera |
 | 39 | Vision detections on the page (people, distance, sign) | `logic.JetsonFeed`, UDP 5005 | | | A | test_jetson_feed | camera |
 | 40 | Pi health, rates, trail, area, battery graphs | `logic` helpers, web_ui `status` | page | | A | test_logic | |
-| 41 | ZED on the Pi: capture, pose, stereo distance, signs, UDP + MJPEG | `src/zed_pi/*` | `docker compose up` in `src/zed_pi` | ZED → UDP/MJPEG | O (by hand) | test_people, test_stereo, test_messages, test_legacy_match | ZED, USB 3 |
+| 41 | ZED on the Pi: capture, pose, stereo distance, signs, UDP + MJPEG | `src/zed_pi/*` | `docker/compose.yml` service `zed` (at boot) | ZED → UDP/MJPEG | A | test_people, test_stereo, test_messages, test_legacy_match | ZED, USB 3 |
 | 42 | ZED calibration file use (rectification) | `stereo.read_calibration` | | | O | test_stereo | |
 | 43 | Sensor Pico firmware (ToF + IMU, binary protocol v2) | `src/pico2/main.py` | Pico boot | sensors → USB | A | — (CPython fakes, scratch) | Pico |
 | 44 | ToF viewers on a PC | `src/pico2/pc_demo.py`, `pc_heatmap.py` | by hand | | D | — | |
@@ -567,7 +567,10 @@ has been deleted.
 | six stale comments | corrected | — | docs | AST / YAML comparison |
 | *proposed* `src/scripts/**`, `docs/Roomba Serial Scripts`, `docs/Roomba SSH Scripts` | `legacy/195a/` | 195A panel, demos, tools | legacy | `lucia.service` path updated or noted; link check |
 | *proposed* Jetson docs + `src/ros2/lucia_vision` | `legacy/jetson/` | Jetson setup and code | legacy | link check; colcon still builds (skip rule harmless) |
-| *proposed* `logic.JetsonFeed`, `jetson_port` | `VisionFeed` (+ `JetsonFeed` alias), `vision_port` (old name still accepted) | vision input | preserved | existing tests under both names |
+| `src/zed_pi/compose.yml` (started by hand) | `docker/compose.yml` service `zed` (at boot) | running the ZED | preserved (start/stop/logs: `docker compose -f docker/compose.yml … zed`) | compose file parses; HW: `docker ps` after `up -d` and after a reboot |
+| page camera address (⚙, `/api/camera` POST, `~/maps/camera.json`) | `web_ui` parameter `camera_url`, default the ZED on this Pi | which stream the page shows | superseded at Christian's request ("hard code the ZED") | page script parses; HW: card shows the picture with no setup |
+| web_ui parameter `jetson_port` | `vision_port` | detection listener | renamed (nothing set it) | — |
+| *proposed* `logic.JetsonFeed` | `VisionFeed` (+ `JetsonFeed` alias), `vision_port` (old name still accepted) | vision input | preserved | existing tests under both names |
 | *proposed* `web_ui.py` (one module) | `web_ui.py` + `http_api.py` + `camera_relay.py` + `stores.py` | page backend | preserved | HTTP smoke test before/after |
 
 ---
@@ -618,11 +621,15 @@ process's command line, so the node name is visible).
 
 **5. The page's map** draws as before while driving, and "Area mapped" is sensible.
 
-**6. ZED on the Pi** (its worktree):
+**6. ZED on the Pi** (a service of `docker/compose.yml` since 2026-11-29, so it starts
+with the rest; the old `~/zed-on-pi` container has to go first, since it has the
+same name):
 
 ```bash
-cd ~/zed-on-pi && git fetch origin && git checkout --detach origin/refactor
-cd src/zed_pi && docker compose up -d && docker compose logs -f
+cd ~/zed-on-pi/src/zed_pi && docker compose down        # the old by-hand container, if it's there
+cd ~/repos/group-project-group-37-project-l-u-c-i-a
+docker compose -f docker/compose.yml up -d               # starts the ZED's container (and at every boot)
+docker compose -f docker/compose.yml logs -f zed
 ```
 
 With the page's camera card closed, the 5 s log line ends "0 watching the

@@ -144,7 +144,7 @@
   #midiInfo.err { color: var(--bad); }
   #savePanel { top: 48px; right: 10px; width: 280px; }
 
-  /* ---- Jetson camera (right column) ---- */
+  /* ---- ZED camera (right column) ---- */
   #cameraCard .cardhead { gap: 6px; }
   #cameraCard .cardhead .grow { flex: 1; }
   #cameraCard .cardhead button { padding: 2px 8px; font-size: 12px; }
@@ -155,7 +155,6 @@
   #camImg { width: 100%; height: 100%; object-fit: contain; display: block; }
   #camMsg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
             padding: 14px; color: #ddd; font-size: 13px; }
-  #camAddr { margin-top: 6px; flex-wrap: nowrap; }
   #jetsonInfo { margin: 6px 0 0; font-size: 12.5px; color: var(--text); }
   #jetsonInfo .sign { font-weight: 700; color: var(--accent); }
   #jetsonInfo .na { color: var(--muted); }
@@ -287,7 +286,7 @@
     <span class="pill" id="p-tof" title="The three ToF distance sensors"><span class="dot"></span>ToF</span>
     <span class="pill" id="p-wheels"><span class="dot"></span>Wheels</span>
     <span class="pill" id="p-nav" title="Nav2 + the mission node"><span class="dot"></span>Navigation</span>
-    <span class="pill" id="p-jetson" title="The Jetson's detections arriving (UDP)"><span class="dot"></span>Jetson</span>
+    <span class="pill" id="p-jetson" title="The ZED camera's detections arriving (people, signs)"><span class="dot"></span>ZED</span>
     <span class="pill" id="p-link"><span class="dot"></span>Connection</span>
     <span class="pill" id="p-battery" title="Roomba battery"><span class="batt"><i></i></span><span id="battText">-</span></span>
   </div>
@@ -506,17 +505,12 @@
   <aside id="side">
     <section class="card" id="cameraCard">
       <div class="cardhead">
-        <h2>Jetson camera</h2><span id="camState"></span><span class="grow"></span>
+        <h2>ZED camera</h2><span id="camState"></span><span class="grow"></span>
         <button id="camPause" title="Pause the video (saves WiFi)">⏸</button>
-        <button id="camEdit" title="The camera's address">⚙</button>
         <button class="swapbtn" data-swap="cameraCard" title="Make it big (swap it into the middle)">⤢</button>
       </div>
-      <div class="cambody"><img id="camImg" alt="What the Jetson's camera sees"><div id="camMsg"></div></div>
-      <div id="camAddr" class="row" hidden>
-        <input type="text" id="camUrl" placeholder="Jetson stream, e.g. 192.168.1.2:8080" style="flex:1">
-        <button id="camSave" class="primary">Save</button>
-      </div>
-      <p id="jetsonInfo"><span class="na">No detections from the Jetson yet.</span></p>
+      <div class="cambody"><img id="camImg" alt="What the ZED camera sees"><div id="camMsg"></div></div>
+      <p id="jetsonInfo"><span class="na">No detections from the ZED yet.</span></p>
     </section>
 
     <section class="card" id="tofCard">
@@ -550,7 +544,7 @@
         <div class="tile" title="What the wheels are being told, the last 2 minutes"><span class="k">Speed</span><span class="v" id="tSpeed">-</span><canvas class="spark" id="sparkSpeed"></canvas></div>
         <div class="tile wide" title="Messages per second"><span class="k">Lidar · IMU · Wheels</span><span class="v" id="tRates">-</span></div>
         <div class="tile wide" title="Frames per second, each ToF sensor"><span class="k">ToF left · middle · right</span><span class="v" id="tTofRates">-</span></div>
-        <div class="tile" title="Detection messages per second from the Jetson"><span class="k">Jetson</span><span class="v" id="tJetson">-</span></div>
+        <div class="tile" title="Detection messages per second from the ZED"><span class="k">ZED</span><span class="v" id="tJetson">-</span></div>
         <div class="tile"><span class="k">Pi CPU</span><span class="v" id="tCpu">-</span></div>
         <div class="tile" title="The last 10 minutes"><span class="k">Pi temp</span><span class="v" id="tTemp">-</span><canvas class="spark" id="sparkTemp"></canvas></div>
         <div class="tile"><span class="k">Pi memory</span><span class="v" id="tMem">-</span></div>
@@ -1318,16 +1312,18 @@ $('midiPreview').onclick = async () => {
   if (r.ok) playPreview(r.tune); else setMidiInfo(r.message, false);
 };
 
-// ---- Jetson camera ------------------------------------------------------------
-// The Pi relays the Jetson's MJPEG stream (/api/camera.mjpg), so the browser only
-// talks to the Pi. It runs only while the panel is open: closing it ends the
-// stream, and the WiFi traffic with it. The status poll says whether pictures
-// are arriving; with none, the panel says why and reconnects every few seconds.
-let camOpen = false, camUrl = '', camTried = 0;
+// ---- ZED camera ---------------------------------------------------------------
+// The ZED is read on the Pi itself (src/zed_pi, its own container), and web_ui
+// relays its MJPEG stream (/api/camera.mjpg), so there's no address to type. It
+// runs only while the panel is open: pausing ends the stream, and the WiFi
+// traffic with it (and the ZED stops drawing the picture). The status poll says
+// whether pictures are arriving; with none, the panel says why and reconnects
+// every few seconds.
+let camOpen = false, camTried = 0;
+const CAM_HELP = 'Is the ZED running? On the Pi: cd src/zed_pi && docker compose up -d';
 function camShow(msg) { $('camMsg').textContent = msg; $('camMsg').hidden = !msg; }
 function camConnect() {
   camTried = Date.now();
-  if (!camUrl) { camShow("Type the Jetson's stream address below."); $('camAddr').hidden = false; return; }
   $('camImg').src = '/api/camera.mjpg?t=' + camTried;
 }
 // The video runs unless paused (⏸, saves WiFi); the choice is kept in this browser.
@@ -1341,29 +1337,16 @@ function setCamera(open) {
   else { $('camImg').removeAttribute('src'); camShow('Video paused. ▶ shows it again.'); }
 }
 $('camPause').onclick = () => setCamera(!camOpen);
-$('camEdit').onclick = () => { $('camAddr').hidden = !$('camAddr').hidden; if (!$('camAddr').hidden) $('camUrl').focus(); };
-$('camSave').onclick = async () => {
-  const r = await post('/api/camera', { url: $('camUrl').value });
-  say(r.message, r.ok);
-  if (!r.ok) return;
-  camUrl = r.url; $('camUrl').value = r.url;
-  $('camAddr').hidden = !!r.url;
-  if (camOpen) { camShow('Connecting...'); camConnect(); }
-};
-$('camUrl').addEventListener('keydown', e => { if (e.key === 'Enter') $('camSave').click(); });
 function showCamera(c) {
   if (!camOpen || !c) return;
   const live = c.viewers > 0 && c.age_s != null && c.age_s < 3;
-  $('camState').textContent = live ? '● live' : camUrl ? 'no picture' : '';
+  $('camState').textContent = live ? '● live' : 'no picture';
   $('camState').className = live ? 'live' : 'bad';
   if (live) { camShow(''); return; }
-  if (!camUrl) return;
-  camShow(c.error ? `No picture from ${camUrl} (${c.error}). Trying again...` : 'Connecting...');
+  camShow(c.error ? `No picture from the ZED (${c.error}). ${CAM_HELP}. Trying again...` : 'Connecting...');
   if (Date.now() - camTried > 4000) camConnect();
 }
-async function loadCamera() {
-  try { camUrl = (await (await fetch('/api/camera')).json()).url || ''; } catch (e) { camUrl = ''; }
-  $('camUrl').value = camUrl;
+function loadCamera() {
   let on = true;
   try { on = localStorage.getItem('lucia.camera') !== 'off'; } catch (e) {}
   setCamera(on);
@@ -1656,7 +1639,7 @@ function renderTof() {
       + `low obstacles on the map ${v.map_on ? 'on' : 'off'}`;
 }
 
-// ---- Battery, the Jetson's detections, telemetry ---------------------------------
+// ---- Battery, the ZED's detections, telemetry ------------------------------------
 const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const hist = { batt: [], current: [], speed: [], temp: [] };
 const KEEP_S = { batt: 600, current: 120, speed: 120, temp: 600 };
@@ -1707,8 +1690,8 @@ function showBattery(b) {
 }
 function showJetson(j) {
   const el = $('jetsonInfo');
-  if (!j) { el.innerHTML = '<span class="na">No detections from the Jetson yet.</span>'; return; }
-  if (j.age_s > 3) { el.innerHTML = `<span class="na">The Jetson has been quiet for ${Math.round(j.age_s)} s.</span>`; return; }
+  if (!j) { el.innerHTML = '<span class="na">No detections from the ZED yet.</span>'; return; }
+  if (j.age_s > 3) { el.innerHTML = `<span class="na">The ZED has been quiet for ${Math.round(j.age_s)} s.</span>`; return; }
   const n = j.people.length;
   let text = n ? `${n} ${n === 1 ? 'person' : 'people'}: ` + j.people.map(p => `ID ${p.id} at ${p.dist_m.toFixed(1)} m`).join(', ')
                : 'Nobody in view';

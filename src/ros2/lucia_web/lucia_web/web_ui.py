@@ -32,11 +32,13 @@ From the page you can:
   topic): built-in ones, saved ones (tunes.json next to the saved maps), typed
   ones, and melodies taken from MIDI files (tunes.py)
 - save the map and download the PNG
-- see what the Jetson's camera sees: this node relays the Jetson's MJPEG video
-  stream (/api/camera.mjpg), so the browser only talks to the Pi (on the robot
-  the Jetson is on the Pi's network, not the laptop's). The stream's address is
-  typed on the page and saved next to the maps (camera.json), not in git. The
-  relay runs only while someone has the camera panel open
+- see what the ZED camera sees: this node relays the MJPEG video stream of
+  src/zed_pi, the ZED read on this Pi (/api/camera.mjpg), so the browser only
+  talks to the page. Where the stream is comes from the camera_url parameter
+  (the ZED on this Pi by default; it used to be typed on the page, for the
+  Jetson, until 2026-11-29). The relay runs only while someone has the camera
+  panel open. The people, distances and signs the ZED finds arrive on UDP
+  (vision_port, the same messages the Jetson used to send)
 
 Driving is hold-to-move: the page sends a command every 100 ms while a button
 or key is held. If commands stop arriving for drive_timeout_s (button
@@ -106,6 +108,7 @@ LOG_MSG_MAX = 500           # characters kept per log message
 RECONNECT_TIMEOUT_S = 20.0  # roomba_bridge's reconnect takes about 5 s
 MIDI_MAX_BYTES = 2_000_000
 CAMERA_TIMEOUT_S = 5.0      # the relay gives up on a camera that sends nothing for this long
+ZED_STREAM_URL = 'http://127.0.0.1:8090/stream.mjpg'    # src/zed_pi's video on this Pi (its --stream-port)
 CAMERA_TYPES = ('multipart/x-mixed-replace', 'image/jpeg')     # what the relay passes on
 TOF_NAMES = ('left', 'middle', 'right')
 BATTERY_FRESH_S = 6.0       # roomba_bridge reads it every 2 s
@@ -125,7 +128,10 @@ class WebUi(Node):
         self.declare_parameter('resume_after_s', 3.0)       # driving by hand: carry on this long after; 0 = never
         self.declare_parameter('radar_slices', 180)         # 2 degrees each
         self.declare_parameter('robot_radius_m', 0.23)      # for drawing; 18 in across (nav2.yaml has the same)
-        self.declare_parameter('jetson_port', 5005)         # the Jetson's detections (UDP JSON); 0 = don't listen
+        self.declare_parameter('vision_port', 5005)         # the ZED's detections (UDP JSON, src/zed_pi); 0 = don't listen
+        # The camera's MJPEG stream: src/zed_pi on this Pi. Any http:// MJPEG stream works
+        # (the Jetson's follow_sender.py served one at <jetson>:8080).
+        self.declare_parameter('camera_url', ZED_STREAM_URL)
 
         self._http_port = self.get_parameter('http_port').value
         self.maps_dir = self.get_parameter('maps_dir').value
@@ -195,8 +201,11 @@ class WebUi(Node):
         self._song_pub = self.create_publisher(String, 'roomba_bridge/song', 10)
         self._tunes_path = os.path.join(self.maps_dir, 'tunes.json')
         self._tunes_lock = threading.Lock()
-        self._camera_path = os.path.join(self.maps_dir, 'camera.json')
-        self._camera_url = self._load_camera_url()
+        try:
+            self._camera_url = camera_url(self.get_parameter('camera_url').value)
+        except ValueError as exc:
+            self.get_logger().error(f'camera_url: {exc}; using the ZED on this Pi')
+            self._camera_url = ZED_STREAM_URL
         self._camera_viewers = 0
         self._camera_data_time = None   # last bytes from the camera (time.monotonic())
         self._camera_error = None
@@ -213,9 +222,9 @@ class WebUi(Node):
         self.create_timer(1.0, self._publish_speed_limit)
         self.create_timer(2.0, self._read_pi_health)
 
-        jetson_port = self.get_parameter('jetson_port').value
-        if jetson_port:
-            threading.Thread(target=self._listen_jetson, args=(jetson_port,), daemon=True).start()
+        vision_port = self.get_parameter('vision_port').value
+        if vision_port:
+            threading.Thread(target=self._listen_vision, args=(vision_port,), daemon=True).start()
 
         handler = type('Handler', (_Handler,), {'ui': self})
         self._server = ThreadingHTTPServer(('0.0.0.0', self._http_port), handler)
@@ -269,17 +278,17 @@ class WebUi(Node):
         with self._lock:
             self._battery = (time.monotonic(), state)
 
-    def _listen_jetson(self, port):
-        """The Jetson's detections over UDP (follow_sender.py --host <this Pi>)."""
+    def _listen_vision(self, port):
+        """The camera's detections over UDP: src/zed_pi (or the Jetson's follow_sender.py --host <this Pi>)."""
         try:
             sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             sock.bind(('0.0.0.0', port))
             sock.settimeout(1.0)
         except OSError as exc:
-            self.get_logger().warning(f'Not listening for the Jetson on UDP port {port}: {exc}')
+            self.get_logger().warning(f'Not listening for the ZED\'s detections on UDP port {port}: {exc}')
             return
-        self.get_logger().info(f'Listening for the Jetson\'s detections on UDP port {port}')
+        self.get_logger().info(f'Listening for the ZED\'s detections on UDP port {port}; video from {self._camera_url}')
         while rclpy.ok():
             try:
                 data, _ = sock.recvfrom(65535)
@@ -536,35 +545,11 @@ class WebUi(Node):
         finally:
             self._reconnecting.release()
 
-    # ---- Jetson camera -------------------------------------------------
-
-    def _load_camera_url(self):
-        try:
-            with open(self._camera_path) as f:
-                return camera_url(json.load(f).get('url', ''))
-        except (OSError, ValueError, AttributeError):
-            return ''
+    # ---- Camera (the ZED) ----------------------------------------------
 
     @property
     def camera_address(self):
         return self._camera_url
-
-    def set_camera_url(self, text):
-        try:
-            url = camera_url(text)
-        except ValueError as exc:
-            return False, str(exc), self._camera_url
-        try:
-            tmp = self._camera_path + '.tmp'
-            with open(tmp, 'w') as f:
-                json.dump({'url': url}, f)
-            os.replace(tmp, self._camera_path)
-        except OSError as exc:
-            return False, f'Could not save the address: {exc}', self._camera_url
-        with self._lock:
-            self._camera_url = url
-            self._camera_error = None
-        return True, ('Camera address saved' if url else 'Camera address cleared'), url
 
     def camera_event(self, viewer=0, data=False, error=None):
         """Bookkeeping from the relay: a viewer came or went, bytes arrived, or it failed."""
@@ -961,9 +946,6 @@ class _Handler(BaseHTTPRequestHandler):
         elif self.path == '/api/tunes/delete':
             ok, message = self.ui.delete_tune(body)
             self._send_json({'ok': ok, 'message': message})
-        elif self.path == '/api/camera':
-            ok, message, url = self.ui.set_camera_url(body.get('url', ''))
-            self._send_json({'ok': ok, 'message': message, 'url': url})
         elif self.path == '/api/roomba/reconnect':
             ok, message = self.ui.reconnect_roomba()
             self._send_json({'ok': ok, 'message': message})
@@ -983,9 +965,9 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _relay_camera(self):
         """
-        Pass the Jetson's MJPEG stream through to this browser, as it comes, for
+        Pass the camera's MJPEG stream through to this browser, as it comes, for
         as long as the browser keeps the connection (the page closes it when the
-        camera panel closes). One connection to the Jetson per viewer; its
+        camera panel closes). One connection to the camera per viewer; its
         scripts serve several at once.
         """
         url = self.ui.camera_address

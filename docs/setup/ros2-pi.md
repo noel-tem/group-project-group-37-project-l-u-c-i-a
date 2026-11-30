@@ -88,17 +88,16 @@ driven, time mapping, distance from HOME, position, area mapped, frontiers,
 nearest obstacle, lidar / IMU / odom message rates, the ToF sensors' frame rates,
 Pi CPU temperature, CPU and memory, and the battery.
 
-**Jetson camera** (right column): what the Jetson's camera sees. The Pi relays
-the Jetson's video stream, so the browser only talks to the Pi. The first time,
-type the Jetson's address under **⚙** (on the robot `192.168.1.2:8080`, see "The
-Jetson link"; the `http://` and `/stream.mjpg` are filled in); it's saved on the
-Pi in `~/maps/camera.json`. The Jetson must be running `zed_stream.py` (plain
-picture) or `follow_sender.py --stream` (with the skeletons and the sign drawn
-on), both in `docs/jetson-deployment/Scripts/`. **⏸** pauses the video (about
-165 KB/s at 1280×720), and the page remembers it. With no picture, the panel says
-why and keeps retrying. Under the picture: what the Jetson detects (how many
-people, how far, the last sign and when), from its UDP messages to the Pi's port
-5005 (`web_ui` listens; parameter `jetson_port`).
+**ZED camera** (right column): what the ZED sees, with each person's skeleton,
+id and distance, and the last sign. The ZED is read on the Pi itself
+(`src/zed_pi`, the `zed` container, which starts at boot with the rest), and
+the page relays its video, so there's no address to type (until 2026-11-29 the
+camera was the Jetson's and its address went under ⚙; `web_ui`'s `camera_url`
+parameter can still point it at another MJPEG stream). **⏸** pauses the video,
+and the page remembers it; paused, the ZED also stops drawing the picture. With
+no picture, the panel says why and keeps retrying. Under the picture: what the
+ZED detects (how many people, how far, the last sign and when), from its UDP
+messages to `web_ui` (port 5005, parameter `vision_port`).
 
 **ToF sensors** (right column): each sensor's 4×4 zones as seen from behind it,
 in cm: something in reach colored (red under 30 cm, amber under 60), the floor
@@ -203,7 +202,8 @@ plus our additions (`docker/Dockerfile`), sidesteps that.
 | `lucia_nav` | Nav2: `controller_server`, `planner_server`, `behavior_server`, `bt_navigator`, `lifecycle_manager_navigation` | | Plans a path on `/map` and drives it (`/cmd_vel`, `/plan`); settings in `lucia_nav/config/nav2.yaml` |
 | `lucia_nav` | `mission` | | Explore (frontiers) / return home / go to a spot: takes `/mission/command`, sends Nav2 goals, publishes `/mission/state` |
 | `lucia_web` | `web_ui` | port 8080 | The control page; starts/stops `mapping.launch.py`, sends `/mission/command`, sets Nav2's `speed_limit`, reads every node's log (`/rosout`), keeps saved tunes in `~/maps/tunes.json` |
-| `lucia_vision` | | | Jetson/ZED camera code. Doesn't build on the Pi (needs CUDA); skipped automatically |
+| `lucia_vision` | | | Jetson/ZED camera code (legacy). Doesn't build on the Pi (needs CUDA); skipped automatically |
+| `src/zed_pi` (not ROS; container `lucia_zed_pi`) | `zed_pi.py` | the ZED (`/dev/videoN`) | People (MediaPipe Pose), their distance (stereo), arm signs → UDP to `web_ui`; MJPEG video on port 8090 for the page. Starts at boot; `src/zed_pi/README.md` |
 
 Rule: **one program per device.** Nothing else opens a device's port while its
 node runs. That includes VS Code's MicroPico console for the sensor Pico, and
@@ -439,7 +439,8 @@ the Pi 5 limits its own USB ports to 600 mA in total (`usb_max_current_enable=0`
 ## The container
 
 `docker/compose.yml` runs it in the background and restarts it at boot
-(`restart: unless-stopped`). On start, it runs `colcon build` and then `web_ui`.
+(`restart: unless-stopped`), together with the ZED's container (`zed`, see
+`src/zed_pi/README.md`). On start, it runs `colcon build` and then `web_ui`.
 Stopping it (`restart`, `down`, or a Pi shutdown) lets `web_ui` stop mapping
 first, so the wheels stop and the Roomba is released; that takes a few seconds.
 It shares all of `/dev` with access rules by device type, so it starts even if a
@@ -448,7 +449,7 @@ device is unplugged, and sees devices that are plugged in later.
 ```bash
 cd ~/repos/group-project-group-37-project-l-u-c-i-a
 docker compose -f docker/compose.yml up -d        # start (and at every boot from then on)
-docker compose -f docker/compose.yml logs -f      # watch output (Ctrl+C stops watching only)
+docker compose -f docker/compose.yml logs -f      # watch output (Ctrl+C stops watching only; add zed or lucia for one)
 docker compose -f docker/compose.yml restart      # after a git pull
 docker compose -f docker/compose.yml up -d        # after a change to compose.yml itself
 docker compose -f docker/compose.yml down         # stop, and don't start at boot

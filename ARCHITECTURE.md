@@ -20,13 +20,14 @@ exploring).
 | Roomba 650 (Open Interface, Safe mode) | USB serial `/dev/roomba` | `lucia_control` `roomba_bridge` (only it) |
 | RPLidar A2 (30.5 cm up) | USB serial `/dev/rplidar` | `rplidar_ros` (only it) |
 | Pico 2: BNO08X IMU + 3× VL53L5CX ToF (25.4 cm up) | USB serial `/dev/imu` | `lucia_tof` `tof_node` (only it) |
-| ZED 2 stereo camera | USB 3 (UVC) on the Pi | `src/zed_pi` (own container, started by hand) |
+| ZED 2 stereo camera | USB 3 (UVC) on the Pi | `src/zed_pi` (own container, starts at boot) |
 | Jetson Nano | Ethernet | **legacy**: was the camera computer; see [Legacy](#legacy) |
 
 ## What runs on the Pi
 
 ```
-docker/compose.yml  ──  container lucia_ros2 (at boot): colcon build, then web_ui
+docker/compose.yml  ──  two containers, both at boot:
+  lucia_ros2: colcon build, then web_ui
   web_ui (lucia_web)  ── page + HTTP API on port 8080; Start mapping runs ↓
   ros2 launch lucia_bringup mapping.launch.py
      roomba_bridge   /cmd_vel_safe → wheels; /odom, /battery, ~/reconnect, ~/song
@@ -35,8 +36,8 @@ docker/compose.yml  ──  container lucia_ros2 (at boot): colcon build, then w
      ekf_filter_node /odom + /imu/data → odom→base_link
      rplidar + slam_toolbox   /scan → /map, map→odom
      Nav2 (planner, controller, behaviors, bt_navigator) + mission
-src/zed_pi/compose.yml  ──  container lucia_zed_pi (by hand): ZED → people,
-     distance, arm signs → UDP JSON to web_ui (port 5005) + MJPEG (port 8090)
+  lucia_zed_pi (src/zed_pi): ZED → people, distance, arm signs → UDP JSON to
+     web_ui (port 5005) + MJPEG (port 8090), which the page's camera card shows
 ```
 
 Drive path (every driver goes through the gate): page drive pad / Nav2 /
@@ -87,5 +88,5 @@ Kept for reference, not part of the Pi's runtime: the Jetson Nano camera setup
 (`docs/jetson-deployment/`, `docs/jetson_nano_zed_setup.md`,
 `docs/setup/ros2-jetson.md`, `docs/vision-integration/`, `src/ros2/lucia_vision`,
 which the Pi's build skips), and last semester's scripts (`src/scripts/`, the
-old control panel). The page's "Jetson" labels and `JetsonFeed` are today the
-input for `src/zed_pi` too (same message format).
+old control panel). The page shows the ZED on the Pi; internally `JetsonFeed`
+(lucia_web) still reads the detection messages, in the format the Jetson used.

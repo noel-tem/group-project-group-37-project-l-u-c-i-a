@@ -22,7 +22,8 @@ shares the Pi's processor with mapping (it runs at low priority, so mapping goes
 
 Files: `zed_pi.py` (main), `people.py` (pose points, ids), `stereo.py` (distance),
 `arm_signs.py` (the sign rule), `outputs.py` (detection messages, video stream),
-`Dockerfile` + `compose.yml` (its own container, next to the robot's), `test/`.
+`Dockerfile` (its own image, next to the robot's; started at boot by `docker/compose.yml`,
+service `zed`), `test/`.
 Nothing here loads the Jetson's `docs/jetson-deployment/Scripts/follow_sender.py`
 (since 2026-11-29); `test/test_legacy_match.py` checks the copied parts still agree
 with it.
@@ -55,13 +56,11 @@ for d in /sys/bus/usb/devices/*; do grep -qs ZED "$d/product" && echo "$(cat $d/
 - The third shows the camera's serial number next to `ZED-2 HID INTERFACE`. It
   should be `25161264`; if it's another number, use that in step 3.
 
-**2. Get the code.** This puts it in its own folder, `~/zed-on-pi`. The Pi's
-`dev` checkout stays as it is, and no branch is created:
-```bash
-cd ~/repos/group-project-group-37-project-l-u-c-i-a
-git fetch origin zed-on-pi
-git worktree add --detach ~/zed-on-pi FETCH_HEAD
-```
+**2. The code** is in the Pi's normal checkout (`~/repos/group-project-group-37-project-l-u-c-i-a`):
+`src/zed_pi` is part of the robot's code since 2026-11-29. (Before that it was a
+separate `~/zed-on-pi` worktree; if that's still there and its container runs,
+`cd ~/zed-on-pi/src/zed_pi && docker compose down`, then
+`git -C ~/repos/group-project-group-37-project-l-u-c-i-a worktree remove ~/zed-on-pi`.)
 
 **3. The camera's calibration file.** It makes distances more accurate. This is
 Stereolabs' factory calibration for this one camera, the file the ZED SDK downloads:
@@ -79,12 +78,14 @@ head -3 ~/zed-calib/SN25161264.conf
 - Without the file it still runs, with rougher distances. The log says which
   one it's using.
 
-**4. Build and start it.** The first build takes about 5–10 minutes and downloads
-about 150 MB:
+**4. Build and start it.** It's the `zed` service in `docker/compose.yml`, so it starts
+with the robot's container, and again at every boot. The first build takes about
+5–10 minutes and downloads about 150 MB (`up -d` builds it only if the image
+`lucia/zed-pi` isn't there yet):
 ```bash
-cd ~/zed-on-pi/src/zed_pi
-docker compose up -d --build
-docker compose logs -f
+cd ~/repos/group-project-group-37-project-l-u-c-i-a
+docker compose -f docker/compose.yml up -d
+docker compose -f docker/compose.yml logs -f zed
 ```
 You should see these lines, in this order:
 - `Distance: SN25161264.conf: ... straightened`, or `nominal ZED 2 values` without
@@ -97,12 +98,13 @@ Several `INFO:` / `WARNING:` lines from MediaPipe at startup are normal. Press
 Ctrl+C to leave the log; it keeps running.
 
 **5. On the page.**
-1. On the **Jetson camera** card (right column), click ⚙, type `127.0.0.1:8090` and click
-   Save. The address is kept on the Pi. ⤢ makes the card big.
+1. The **ZED camera** card (right column) shows it by itself: there's no address to
+   type. ⤢ makes the card big.
 2. You should see the left camera's picture with a skeleton and `ID n  2.10 m` on
    each person, and the sign at the top left.
-3. Under the picture and in the header, the detections show like the Jetson's.
-4. To go back to the Jetson later, enter `192.168.1.2:8080` instead.
+3. Under the picture and in the header (**ZED** light), the detections show.
+4. Another MJPEG stream instead (the Jetson's, say): `web_ui`'s `camera_url`
+   parameter (`http://<address>:8080/stream.mjpg`).
 
 **6. What to try, and send back:**
 1. **Speed, idle:** the status line's `pictures/s done` and `pose ... ms`.
@@ -116,18 +118,16 @@ Ctrl+C to leave the log; it keeps running.
 6. **Processor load:** `top`, then press `1` for each core. The page's Pi telemetry
    shows it too.
 
-**Stop it:** `cd ~/zed-on-pi/src/zed_pi && docker compose down`. It never starts by
-itself, not even at boot.
+**Stop it** (until the next boot): `docker compose -f docker/compose.yml stop zed`, from
+the repo folder. `start zed` brings it back.
 
-**Update after a change on the branch:**
-```bash
-cd ~/zed-on-pi && git fetch origin zed-on-pi && git checkout --detach FETCH_HEAD
-cd src/zed_pi && docker compose up -d --build
-```
+**Update after a change:** a `git pull` and `docker compose -f docker/compose.yml restart`
+(it reads the checkout, no rebuild). After a change to the `Dockerfile` or
+`requirements.txt`: `docker compose -f docker/compose.yml up -d --build zed`.
 
-**Remove it completely:**
+**Remove it completely:** take the `zed` service out of `docker/compose.yml`, then
 ```bash
-cd ~/zed-on-pi/src/zed_pi && docker compose down --rmi all
+docker compose -f docker/compose.yml up -d --remove-orphans && docker rmi lucia/zed-pi:latest
 cd ~/repos/group-project-group-37-project-l-u-c-i-a && git worktree remove ~/zed-on-pi
 rm -r ~/zed-calib
 ```
@@ -141,16 +141,18 @@ Then set the page's camera back to `192.168.1.2:8080`.
 | `sends ... pictures, not 2560x720 (is it on a USB 2 port?)` | Blue port or the USB 3 hub. Or try VGA (below) |
 | `Calibration: ... isn't a calibration file` | Step 3 again, or copy the Jetson's file |
 | `Permission denied` saving the calibration | Docker created the folder first: `sudo chown lucia: ~/zed-calib` |
-| No picture on the page | Check the address `127.0.0.1:8090`, then `curl -s --max-time 3 -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8090/stream.mjpg` should print `200` |
+| No picture on the page | Is it running? `docker ps` should list `lucia_zed_pi`. Then `curl -s --max-time 3 -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8090/stream.mjpg` should print `200` |
 | Few pictures/s, or mapping slows down | Try lighter settings (below): `--rate 5`, `--max-people 1`, `--resolution VGA` |
 | The ZED drops off, or the lidar stops | USB power: put the ZED on the powered hub |
 
-**Trying other settings** (in the foreground, Ctrl+C stops it):
+**Trying other settings** (in the foreground, Ctrl+C stops it), from the repo folder:
 ```bash
-cd ~/zed-on-pi/src/zed_pi && docker compose down
-docker compose run --rm zed nice -n 10 python3 /repo/src/zed_pi/zed_pi.py --resolution VGA --rate 5
+docker compose -f docker/compose.yml stop zed
+docker compose -f docker/compose.yml run --rm zed nice -n 10 python3 /repo/src/zed_pi/zed_pi.py --resolution VGA --rate 5
+docker compose -f docker/compose.yml start zed       # back to the normal one
 ```
-All the settings: `docker compose run --rm zed python3 /repo/src/zed_pi/zed_pi.py --help`.
+All the settings: `docker compose -f docker/compose.yml run --rm zed python3 /repo/src/zed_pi/zed_pi.py --help`.
+To keep other settings, change the `zed` service's `command` in `docker/compose.yml`, then `up -d`.
 
 ## Tests
 

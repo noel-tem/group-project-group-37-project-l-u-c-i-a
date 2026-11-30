@@ -1,5 +1,5 @@
 # The ZED 2 on the Raspberry Pi (proof of concept): Python 3.12, MediaPipe Pose,
-# OpenCV. Built and started by compose.yml in this folder; README.md has the steps.
+# OpenCV. Built and started by docker/compose.yml (service zed, at boot); README.md has the steps.
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
@@ -24,7 +24,7 @@ RUN pip install --no-deps mediapipe==1.2.3 \
 RUN mkdir -p /models \
  && python -c "import urllib.request; urllib.request.urlretrieve('https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task', '/models/pose_landmarker_lite.task')"
 
-# The code isn't copied in: compose.yml mounts the checkout at /repo, so after a
+# The code isn't copied in: docker/compose.yml mounts the checkout at /repo, so after a
 # change a git pull and a restart are enough (no rebuild).
 WORKDIR /repo/src/zed_pi
 CMD ["python3", "/repo/src/zed_pi/zed_pi.py"]

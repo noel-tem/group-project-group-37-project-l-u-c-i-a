@@ -174,7 +174,7 @@ CAMERA_DEFAULT_PATH = '/stream.mjpg'   # what the Jetson's scripts serve (zed_st
 
 def camera_url(text):
     """
-    The Jetson camera's stream address from what someone typed: a full
+    A camera's MJPEG stream address (web_ui's camera_url): a full
     'http://host:port/path', or just 'host:port' (http:// and /stream.mjpg are
     added). '' (no camera) for an empty box. Only plain http:// with no user name
     or password: the Pi relays whatever this points at, so it's kept to that.
@@ -191,7 +191,7 @@ def camera_url(text):
         text = 'http://' + text
     parts = urllib.parse.urlsplit(text)
     if parts.scheme != 'http':
-        raise ValueError('Use an http:// address (what the Jetson serves)')
+        raise ValueError('Use an http:// address (an MJPEG stream)')
     if parts.username or parts.password:
         raise ValueError('No user name or password in the address')
     try:
