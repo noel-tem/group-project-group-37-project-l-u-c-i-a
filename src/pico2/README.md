@@ -74,6 +74,11 @@ the Pico and try again right away.
 
 Set in the configuration block of `main.py`:
 
+- `TOF_SIDE = 8`: 8x8 zones (5.6 degrees each) at 15 frames/s per sensor, since
+  2026-11-29, to catch thin things; `4` = 4x4 at 60 frames/s, as before. 8x8
+  frames go out as protocol version 3 (143-byte packets); the Pi reads both, so
+  switching back is this one line and a reload. At startup it logs
+  `ranging started: 8x8 zones at 15 Hz`.
 - `VALID_STATUSES = (5, 9)`: a zone's distance is sent only if its target
   status is 5 (valid) or 9 (valid, large pulse); anything else is sent as -1.
   Until 2026-11-29 only 5 counted.

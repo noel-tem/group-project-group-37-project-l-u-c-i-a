@@ -170,7 +170,7 @@ class WebUi(Node):
         self._cpu_prev = None
         self._logs = collections.deque(maxlen=LOG_KEEP)
         self._log_seq = 0
-        self._tof = {name: None for name in TOF_NAMES}      # name -> (time, 16 distances in mm, 0 = none)
+        self._tof = {name: None for name in TOF_NAMES}      # name -> (time, 16 or 64 distances in mm, 0 = none)
         self._tof_rates = {name: RateMeter() for name in TOF_NAMES}
         self._tof_near = None       # (time, bool) from tof/near
         self._battery = None        # (time, dict) from roomba_bridge's /battery
@@ -314,17 +314,18 @@ class WebUi(Node):
             mount = tof_zones.MOUNTS[name]
             frame = frames[name]
             fresh = frame is not None and now - frame[0] < 1.0
-            grid = frame[1] if fresh else None
+            grid = frame[1] if fresh and len(frame[1]) in (16, 64) else None    # 4x4 or 8x8, nothing else
+            side = None if grid is None else tof_zones.side_of(len(grid))      # 4 or 8
+            floor = None if grid is None else tof_obstacles.floor_for(name, side)
             sensors.append({
                 'name': name, 'x': mount.x, 'y': mount.y, 'yaw_deg': mount.yaw_deg,
                 'fov_deg': tof_zones.FOV_DEG, 'hz': rates[name],
                 'age_s': None if frame is None else round(now - frame[0], 2),
-                'grid': grid,
+                'grid': grid, 'side': side, 'floor_known': floor is not None,
                 'kinds': None if grid is None else [
-                    tof_obstacles.zone_kind(i, d, tof_obstacles.FLOOR_MM.get(name), mount.z)
+                    tof_obstacles.zone_kind(i, d, floor, mount.z, side=side)
                     for i, d in enumerate(grid)],
-                'points': [] if grid is None else tof_obstacles.radar_points(
-                    grid, tof_obstacles.FLOOR_MM.get(name), mount),
+                'points': [] if grid is None else tof_obstacles.radar_points(grid, floor, mount),
             })
         return {
             'sensors': sensors,

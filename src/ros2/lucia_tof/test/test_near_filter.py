@@ -69,3 +69,17 @@ def test_reset_goes_back_to_near():
     f = clear_filter()
     f.reset()
     assert f.near
+
+
+def test_8x8_covered_and_frames():
+    from lucia_tof.near_filter import covered_zones, near_frames_for
+    assert covered_zones(16) == 8 and covered_zones(64) == 32
+    assert near_frames_for(16) == 3 and near_frames_for(64) == 2
+    f = NearFilter(frames=2)
+    f.update([600] * 64)
+    assert f.update([600] * 64)[1] is False             # clear after 2 frames
+    glitch = [5] * 10 + [600] * 54                      # a few zones under 2 cm: a glitch, ignored
+    assert f.update(glitch) == (600, False)
+    covered = [5] * 32 + [-1] * 32                      # half of them: covered
+    f.update(covered)
+    assert f.update(covered) == (0, True)

@@ -8,11 +8,13 @@ import struct
 from collections import namedtuple
 
 SYNC = b'\xAA\x55'
-PROTO_VERSION = 2
+PROTO_VERSION = 2           # IMU packets, and ToF packets with 4x4 zones
+PROTO_VERSION_8X8 = 3       # ToF packets with 8x8 zones (src/pico2/main.py TOF_SIDE = 8)
 SOURCE_IMU = 0x80
 FLAG_NEAR = 0x01
-SIDE = 4
+SIDE = 4                    # 4x4: the packet layout of PROTO_VERSION
 ZONES = SIDE * SIDE
+ZONES_8X8 = 64
 INVALID = -1
 
 # sync, version, source, flags, seq, ticks_ms
@@ -22,7 +24,9 @@ HEADER_LEN = 11
 # header + nearest mm
 TOF_HEADER_FMT = HEADER_FMT + 'h'
 TOF_HEADER_LEN = HEADER_LEN + 2
-TOF_PACKET_LEN = TOF_HEADER_LEN + ZONES * 2 + 2
+TOF_PACKET_LEN = TOF_HEADER_LEN + ZONES * 2 + 2              # 47 bytes
+TOF_PACKET_LEN_8X8 = TOF_HEADER_LEN + ZONES_8X8 * 2 + 2      # 143 bytes
+TOF_ZONES = {PROTO_VERSION: ZONES, PROTO_VERSION_8X8: ZONES_8X8}
 
 # header + quaternion w x y z, gyro x y z, accel x y z
 IMU_FMT = HEADER_FMT + '10f'
@@ -34,8 +38,9 @@ TICKS_PERIOD_MS = 1 << 30
 Packet = namedtuple('Packet', 'sensor flags seq ticks_ms nearest_mm distances')
 Packet.__doc__ = """One ToF sensor frame.
 
-distances: ZONES (16) ints in mm, row major, INVALID (-1) for zones with no valid
-target. nearest_mm: smallest valid distance, or INVALID if there is none.
+distances: 16 (4x4) or 64 (8x8) ints in mm, row major, INVALID (-1) for zones
+with no valid target. nearest_mm: smallest valid distance, or INVALID if there is
+none.
 """
 Packet.near = property(lambda p: bool(p.flags & FLAG_NEAR))
 
@@ -65,10 +70,12 @@ def encode(packet):
                            packet.flags, packet.seq, packet.ticks_ms,
                            *packet.orientation, *packet.gyro, *packet.accel)
     else:
-        body = struct.pack(TOF_HEADER_FMT, 0xAA, 0x55, PROTO_VERSION,
+        zones = len(packet.distances)
+        version = PROTO_VERSION_8X8 if zones == ZONES_8X8 else PROTO_VERSION
+        body = struct.pack(TOF_HEADER_FMT, 0xAA, 0x55, version,
                            packet.sensor, packet.flags, packet.seq,
                            packet.ticks_ms, packet.nearest_mm)
-        body += struct.pack('<{}h'.format(ZONES), *packet.distances)
+        body += struct.pack('<{}h'.format(zones), *packet.distances)
     return body + struct.pack('<H', crc16(body[2:]))
 
 
@@ -93,10 +100,10 @@ class Parser:
     def _packet_len(self, version, source):
         """Length of the packet a header announces, or None if it is not a
         known packet."""
-        if version != PROTO_VERSION:
+        if version not in TOF_ZONES:
             return None
         if source < self.num_sensors:
-            return TOF_PACKET_LEN
+            return TOF_HEADER_LEN + TOF_ZONES[version] * 2 + 2
         if source == SOURCE_IMU:
             return IMU_PACKET_LEN
         return None
@@ -145,7 +152,8 @@ class Parser:
                              tuple(values[4:7]), tuple(values[7:10]))
         (_, _, _, sensor, flags, seq, ticks,
          nearest) = struct.unpack_from(TOF_HEADER_FMT, pkt)
-        distances = struct.unpack_from('<{}h'.format(ZONES), pkt, TOF_HEADER_LEN)
+        zones = TOF_ZONES[pkt[2]]
+        distances = struct.unpack_from('<{}h'.format(zones), pkt, TOF_HEADER_LEN)
         return Packet(sensor, flags, seq, ticks, nearest, distances)
 
     def _take_text(self, chunk, out):

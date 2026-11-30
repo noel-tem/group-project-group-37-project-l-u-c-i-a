@@ -1,4 +1,4 @@
-# Runs on the Pico 2. Streams 4x4 distance frames from the VL53L5CX ToF
+# Runs on the Pico 2. Streams 8x8 (or 4x4, TOF_SIDE) distance frames from the VL53L5CX ToF
 # sensors and orientation / rotation rate / acceleration from the BNO08X IMU
 # over USB serial, for the Pi 5 (lucia_tof) or pc_heatmap.py. Upload as
 # main.py to run on boot; see README.md for the files it needs.
@@ -10,7 +10,8 @@
 #   little-endian. Every packet starts with the same 11-byte header:
 #     offset  size  field
 #          0     2  sync, 0xAA 0x55
-#          2     1  protocol version (PROTO_VERSION)
+#          2     1  protocol version: 2 (PROTO_VERSION) for IMU packets and 4x4
+#                   ToF packets, 3 (PROTO_VERSION_8X8) for 8x8 ToF packets
 #          3     1  source: 0..len(SENSORS)-1 = ToF sensor index, follows
 #                   SENSORS order (left to right); SOURCE_IMU = the IMU
 #          4     1  flags, per source (below)
@@ -21,10 +22,11 @@
 #       last     2  uint16 CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF) of
 #                   everything after the sync, up to the CRC
 #
-#   ToF packet, 47 bytes. ticks_ms = when the frame was read.
+#   ToF packet, 47 bytes at 4x4, 143 at 8x8. ticks_ms = when the frame was read.
 #     flags bit 0 = FLAG_NEAR (a valid zone is under NEAR_MM)
 #         11     2  int16 nearest valid distance in mm, -1 = no valid zone
 #         13    32  16 x int16 distance in mm, row major, -1 = invalid zone
+#                   (8x8: 128 bytes, 64 x int16, then the CRC at 141)
 #                   (a zone whose target status isn't in VALID_STATUSES)
 #         45     2  CRC
 #
@@ -59,6 +61,7 @@ from vl53l5cx import (
     STATUS_VALID,
     STATUS_VALID_LARGE_PULSE,
     RESOLUTION_4X4,
+    RESOLUTION_8X8,
     TARGET_ORDER_CLOSEST,
 )
 
@@ -79,7 +82,14 @@ SENSORS = [
 
 DEFAULT_ADDR = 0x29
 
-RANGING_FREQ = 60         # Hz (max 60 for 4x4)
+# Zones per side: 8 (8x8, 64 zones of 5.6 degrees, at most 15 frames/s) or 4
+# (4x4, 16 zones of 11.25 degrees, at most 60 frames/s). 8x8 since 2026-11-29:
+# zones half as wide catch thin things (chair legs, cables) the 4x4 zones
+# averaged away. The Pi reads either (lucia_tof protocol.py), so going back is
+# this one line.
+TOF_SIDE = 8
+
+RANGING_FREQ = 15 if TOF_SIDE == 8 else 60    # Hz, each sensor's maximum at that size
 
 # Which zone readings count. Each zone comes with a target status; ST's
 # user manual for the sensor (UM2884) counts 5 (valid) and 9 (valid, large
@@ -129,10 +139,12 @@ CPU_FREQ = 200_000_000
 # ---------------------------------------------------------------------------
 
 
-PROTO_VERSION = 2
+PROTO_VERSION = 2         # IMU packets, and ToF packets at 4x4
+PROTO_VERSION_8X8 = 3     # ToF packets at 8x8
+TOF_PROTO_VERSION = PROTO_VERSION_8X8 if TOF_SIDE == 8 else PROTO_VERSION
 SOURCE_IMU = 0x80
 FLAG_NEAR = 0x01
-ZONES = 16                # 4x4
+ZONES = TOF_SIDE * TOF_SIDE
 
 # sync, version, source, flags, seq, ticks_ms
 HEADER_FMT = "<BBBBBHI"
@@ -227,7 +239,7 @@ def setup_sensors(i2c):
         tof = by_name[name]
         log("uploading firmware to {} sensor...".format(name))
         tof.init()
-        tof.resolution = RESOLUTION_4X4
+        tof.resolution = RESOLUTION_8X8 if TOF_SIDE == 8 else RESOLUTION_4X4
         tof.ranging_freq = RANGING_FREQ
         tof.target_order = TARGET_ORDER
         log("{} sensor: target order {}".format(
@@ -237,7 +249,7 @@ def setup_sensors(i2c):
     for _, tof in sensors:
         tof.start_ranging({DATA_DISTANCE_MM, DATA_TARGET_STATUS})
 
-    log("ranging started")
+    log("ranging started: {0}x{0} zones at {1} Hz".format(TOF_SIDE, RANGING_FREQ))
     return sensors
 
 
@@ -288,7 +300,7 @@ def send_frame(out, pkt, idx, seq, results, counts=None):
             nearest = dist[i]
     near = 0 <= nearest < NEAR_MM
 
-    struct.pack_into(TOF_HEADER_FMT, pkt, 0, 0xAA, 0x55, PROTO_VERSION, idx,
+    struct.pack_into(TOF_HEADER_FMT, pkt, 0, 0xAA, 0x55, TOF_PROTO_VERSION, idx,
                      FLAG_NEAR if near else 0, seq, stamp, nearest)
     # array bytes are little-endian on the RP2040 / RP2350
     pkt[TOF_HEADER_LEN:TOF_HEADER_LEN + TOF_DATA_LEN] = bytes(dist)

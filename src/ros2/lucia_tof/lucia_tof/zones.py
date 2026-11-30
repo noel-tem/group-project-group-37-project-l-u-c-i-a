@@ -4,9 +4,12 @@ robot's way. No ROS imports, so it can be tested on its own.
 Robot frame (base_link): x forward, y to the robot's left, z up from the floor,
 origin at the middle of the Roomba (between its wheels).
 
-Each VL53L5CX sees 45 x 45 degrees in 4 x 4 zones of 11.25 degrees. Zones are
-in image order (row 0 at the top, column 0 on the sensor's own left), the
-order tof_node publishes after flip_h / flip_v.
+Each VL53L5CX sees 45 x 45 degrees in 4 x 4 zones of 11.25 degrees, or 8 x 8
+zones of 5.625 degrees (src/pico2/main.py TOF_SIDE; 8 x 8 since 2026-11-29).
+Zones are in image order (row 0 at the top, column 0 on the sensor's own left),
+the order tof_node publishes after flip_h / flip_v. Functions that take one
+zone's index also take `side` (4 or 8); the ones that take a whole frame tell it
+from the frame's length.
 
 Where the sensors are (Christian, 2026-11-10: bracket drawing and tape
 measure): all three 25.4 cm (10 in) up, level. The middle one faces straight
@@ -20,8 +23,16 @@ import math
 from collections import namedtuple
 
 FOV_DEG = 45.0
-SIDE = 4
-ZONE_DEG = FOV_DEG / SIDE
+SIDE = 4                        # the default side for functions given one zone
+ZONE_DEG = FOV_DEG / SIDE       # at 4 x 4
+
+
+def side_of(zone_count):
+    """4 for a 16-zone frame, 8 for 64."""
+    side = int(round(math.sqrt(zone_count)))
+    if side * side != zone_count:
+        raise ValueError('a frame has 16 or 64 zones, not {}'.format(zone_count))
+    return side
 
 Mount = namedtuple('Mount', 'x y z yaw_deg')
 Mount.__doc__ = """Where a sensor is on the robot (m, base_link) and which way
@@ -75,14 +86,16 @@ x from `front` to `front + ahead`, |y| up to `half_width`, z from `z_min` (above
 that is not the floor) to `z_max` (higher than the robot, so it passes under)."""
 
 
-def zone_angles(index):
+def zone_angles(index, side=SIDE):
     """(azimuth, elevation) in degrees of a zone's middle, in image order:
     + azimuth = the sensor's left, + elevation = up."""
-    row, col = divmod(index, SIDE)
-    return (1.5 - col) * ZONE_DEG, (1.5 - row) * ZONE_DEG
+    row, col = divmod(index, side)
+    zone_deg = FOV_DEG / side
+    mid = (side - 1) / 2.0
+    return (mid - col) * zone_deg, (mid - row) * zone_deg
 
 
-def sensor_point(index, distance_m, radial=False):
+def sensor_point(index, distance_m, radial=False, side=SIDE):
     """The point a zone's reading came from, in the sensor's own frame
     (x straight out of its face, y to its left, z up).
 
@@ -91,7 +104,7 @@ def sensor_point(index, distance_m, radial=False):
     On the robot (2026-11-10, facing a wall) the corner zones read no longer
     than the middle ones, so straight out; it matters little this close.
     """
-    az, el = (math.radians(a) for a in zone_angles(index))
+    az, el = (math.radians(a) for a in zone_angles(index, side))
     if radial:
         return (distance_m * math.cos(el) * math.cos(az),
                 distance_m * math.cos(el) * math.sin(az),
@@ -99,12 +112,12 @@ def sensor_point(index, distance_m, radial=False):
     return distance_m, distance_m * math.tan(az), distance_m * math.tan(el)
 
 
-def zone_point(index, distance_m, mount, radial=True):
+def zone_point(index, distance_m, mount, radial=True, side=SIDE):
     """The point a zone's reading came from, in base_link (x, y, z)."""
-    fwd, side, up = sensor_point(index, distance_m, radial)
+    fwd, left, up = sensor_point(index, distance_m, radial, side)
     yaw = math.radians(mount.yaw_deg)
-    return (mount.x + fwd * math.cos(yaw) - side * math.sin(yaw),
-            mount.y + fwd * math.sin(yaw) + side * math.cos(yaw),
+    return (mount.x + fwd * math.cos(yaw) - left * math.sin(yaw),
+            mount.y + fwd * math.sin(yaw) + left * math.cos(yaw),
             mount.z + up)
 
 
@@ -121,12 +134,13 @@ def in_the_way(distances_mm, mount, box, min_mm=20, radial=True, correction=None
     can only add stops, never take one away: below the distances it was
     measured at, it could otherwise move something real behind the Roomba's
     front, out of the box. distances_mm in image order, -1 = no reading."""
+    side = side_of(len(distances_mm))
     for i, d in enumerate(distances_mm):
         if d < min_mm:
             continue
-        if in_box(zone_point(i, d / 1000.0, mount, radial), box):
+        if in_box(zone_point(i, d / 1000.0, mount, radial, side), box):
             return True
         c = corrected_mm(d, correction)
-        if c != d and in_box(zone_point(i, c / 1000.0, mount, radial), box):
+        if c != d and in_box(zone_point(i, c / 1000.0, mount, radial, side), box):
             return True
     return False

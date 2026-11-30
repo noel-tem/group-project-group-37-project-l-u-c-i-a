@@ -83,3 +83,15 @@ def test_radar_points_are_on_the_robot():
     assert kinds.count('obstacle') == 1 and kinds.count('floor') == 3
     x, y, k = next(p for p in pts if p[2] == 'obstacle')
     assert x == pytest.approx(0.094 + 0.45, abs=0.01) and abs(y) < 0.2
+
+
+def test_8x8_floor_two_rows():
+    from lucia_tof.obstacles import floor_for, zone_kind
+    assert floor_for('middle', 4) == FLOOR_MM['middle']
+    floor = [700] * 8 + [600] * 8                       # the bottom two rows of 8x8
+    assert zone_kind(48, 690, floor, Z, side=8) == 'floor'       # row 6: its floor at 70 cm
+    assert zone_kind(56, 595, floor, Z, side=8) == 'floor'       # row 7: at 60 cm
+    assert zone_kind(56, 450, floor, Z, side=8) == 'obstacle'    # something on the floor
+    assert zone_kind(40, 690, floor, Z, side=8) == 'obstacle'    # row 5 has no floor value
+    obstacles, free = classify([-1] * 48 + [700] * 8 + [600] * 8, floor, Z)
+    assert obstacles == [] and len(free) == 64

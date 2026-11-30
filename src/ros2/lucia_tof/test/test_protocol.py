@@ -101,3 +101,20 @@ def test_clock_sync_never_stamps_after_receive():
     sync = ClockSync()
     sync.stamp(0, 10**12)
     assert sync.stamp(100, 10**12) == 10**12
+
+
+def test_8x8_packets_mixed_with_4x4_and_imu():
+    big = protocol.Packet(1, 0, 7, 1234, 150, tuple([150] + [800] * 63))
+    small = protocol.Packet(0, 0, 8, 1240, 300, tuple([300] * 16))
+    imu = protocol.ImuPacket(0, 9, 1250, (1.0, 0.0, 0.0, 0.0), (0.0, 0.0, 0.1), (0.0, 0.0, 9.8))
+    data = protocol.encode(big) + b'# a line\n' + protocol.encode(small) + protocol.encode(imu)
+    assert len(protocol.encode(big)) == protocol.TOF_PACKET_LEN_8X8 == 143
+    parser = protocol.Parser(3)
+    items = []
+    for i in range(0, len(data), 7):                # in small pieces, as the serial port gives them
+        items += parser.feed(data[i:i + 7])
+    assert items[0] == big and len(items[0].distances) == 64
+    assert items[1] == '# a line'
+    assert items[2] == small and len(items[2].distances) == 16
+    assert isinstance(items[3], protocol.ImuPacket)
+    assert parser.crc_errors == 0

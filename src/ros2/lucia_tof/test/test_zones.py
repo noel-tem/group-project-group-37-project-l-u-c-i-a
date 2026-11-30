@@ -126,3 +126,23 @@ def test_correction_moves_the_stop_back_to_15_cm():
     frame = [-1] * 16
     frame[5] = 15
     assert not zones.in_the_way(frame, mount, box, radial=False, correction=zones.CORRECTION['middle'])
+
+
+def test_8x8_geometry():
+    assert zones.side_of(16) == 4 and zones.side_of(64) == 8
+    with pytest.raises(ValueError):
+        zones.side_of(20)
+    az, el = zones.zone_angles(0, 8)                    # top left: half a zone in from the corner
+    assert az == pytest.approx(3.5 * 5.625) and el == pytest.approx(3.5 * 5.625)
+    assert zones.zone_angles(63, 8) == (pytest.approx(-19.6875), pytest.approx(-19.6875))
+    assert zones.zone_angles(5, 4) == zones.zone_angles(5)    # 4x4 as before
+    # Straight ahead of the middle sensor, 15 cm out (inside a 15 cm stop zone): the middle
+    # four of 64 zones see it
+    box = zones.StopBox(front=zones.ROOMBA_FRONT_M, ahead=0.15, half_width=0.25, z_min=0.02, z_max=0.45)
+    frame = [-1] * 64
+    for i in (27, 28, 35, 36):
+        frame[i] = 150
+    assert zones.in_the_way(frame, zones.MOUNTS['middle'], box, radial=False)
+    frame = [-1] * 64
+    frame[27] = 400                                     # 40 cm: past the zone
+    assert not zones.in_the_way(frame, zones.MOUNTS['middle'], box, radial=False)

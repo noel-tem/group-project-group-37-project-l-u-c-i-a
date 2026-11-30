@@ -24,7 +24,7 @@ from std_msgs.msg import Bool
 from tf2_ros import StaticTransformBroadcaster
 
 from lucia_tof import imu, obstacles, protocol, zones
-from lucia_tof.near_filter import NearFilter
+from lucia_tof.near_filter import NearFilter, near_frames_for
 
 # A sequence jump bigger than this is taken as a Pico restart, not drops.
 MAX_SEQ_GAP = 1000
@@ -78,7 +78,8 @@ class TofNode(Node):
         # ahead of the Roomba's front, between z_min_m (above the floor) and
         # z_max_m (higher things it passes under). Sensors not in zones.MOUNTS
         # fall back to "anything closer than near_mm".
-        self.near_frames = self.declare_parameter('near_frames', 3).value
+        # 0 = by the frames' size: 3 at 4x4 (60/s), 2 at 8x8 (15/s) (near_filter.near_frames_for)
+        self.near_frames = self.declare_parameter('near_frames', 0).value
         self.min_range_mm = self.declare_parameter('min_range_mm', 20).value
         self.near_mm = self.declare_parameter('near_mm', 300).value
         self.stop_box = zones.StopBox(
@@ -113,8 +114,8 @@ class TofNode(Node):
         self.imu_undecided = 0
 
         self.sensors = [SensorState(n, prefix + n + '_link') for n in names]
-        self.near_filters = [NearFilter(self.near_mm, self.near_frames, self.min_range_mm)
-                             for _ in names]
+        # Made at each sensor's first frame, when its size is known (new_filter)
+        self.near_filters = [None for _ in names]
         self.mounts = [zones.MOUNTS.get(n) for n in names]
         # Each sensor's distance correction for the stop (zones.CORRECTION; tof.yaml can override:
         # correction_<name>: [offset_mm, scale])
@@ -126,11 +127,12 @@ class TofNode(Node):
             if c != zones.NO_CORRECTION:
                 self.get_logger().info('ToF stop: {} sensor distances corrected: real = {:.1f} mm + {:.3f} x reading '
                                        '(only ever closer)'.format(n, c[0], c[1]))
-        # Bottom-row floor distances per sensor (obstacles.FLOOR_MM; tof.yaml can override)
-        self.floor_rows = [
+        # Bottom-row floor distances per sensor and frame size (obstacles.floor_for; at 4x4
+        # tof.yaml can override them with floor_mm_<name>)
+        self.floor_rows = {4: [
             list(self.declare_parameter('floor_mm_' + n, obstacles.FLOOR_MM[n]).value)
             if n in obstacles.FLOOR_MM else None
-            for n in names]
+            for n in names], 8: [obstacles.floor_for(n, 8) for n in names]}
         self.obstacle_pubs = [
             self.create_publisher(PointCloud2, 'tof/{}/obstacles'.format(n), qos_profile_sensor_data)
             for n in names]
@@ -170,13 +172,16 @@ class TofNode(Node):
         self.imu_state = ImuState()
         self.start_time = time.monotonic()
 
-        # Zone index in the published image -> zone index in the packet.
-        self.zone_map = []
-        for r in range(protocol.SIDE):
-            for c in range(protocol.SIDE):
-                sr = protocol.SIDE - 1 - r if self.flip_v else r
-                sc = protocol.SIDE - 1 - c if self.flip_h else c
-                self.zone_map.append(sr * protocol.SIDE + sc)
+        # Zone index in the published image -> zone index in the packet, per frame size
+        self.zone_maps = {}
+        for side in (4, 8):
+            zone_map = []
+            for r in range(side):
+                for c in range(side):
+                    sr = side - 1 - r if self.flip_v else r
+                    sc = side - 1 - c if self.flip_h else c
+                    zone_map.append(sr * side + sc)
+            self.zone_maps[side] = zone_map
 
         self.parser = protocol.Parser(len(names))
         self.clock_sync = protocol.ClockSync()
@@ -218,8 +223,8 @@ class TofNode(Node):
                 self.connected = True
                 for s in self.sensors:
                     s.last_seq = None
-                for f in self.near_filters:
-                    f.reset()
+                # The Pico may now send another frame size: new filters at the next frames
+                self.near_filters = [None for _ in self.sensors]
             try:
                 while rclpy.ok():
                     data = ser.read(ser.in_waiting or 1)
@@ -250,11 +255,15 @@ class TofNode(Node):
 
     def handle_packet(self, pkt, recv_ns):
         s = self.sensors[pkt.sensor]
-        image = [pkt.distances[i] for i in self.zone_map]     # image order (zones.py)
+        side = zones.side_of(len(pkt.distances))
+        image = [pkt.distances[i] for i in self.zone_maps[side]]     # image order (zones.py)
         mount = self.mounts[pkt.sensor]
         in_way = None if mount is None else zones.in_the_way(
             image, mount, self.stop_box, self.min_range_mm, self.radial, self.corrections[pkt.sensor])
-        nearest_mm, near = self.near_filters[pkt.sensor].update(pkt.distances, in_way)
+        near_filter = self.near_filters[pkt.sensor]
+        if near_filter is None or near_filter.zones != len(pkt.distances):
+            near_filter = self.new_filter(pkt.sensor, len(pkt.distances))
+        nearest_mm, near = near_filter.update(pkt.distances, in_way)
         stamp = Time(nanoseconds=self.clock_sync.stamp(pkt.ticks_ms, recv_ns)).to_msg()
 
         with self.lock:
@@ -270,10 +279,10 @@ class TofNode(Node):
         img = Image()
         img.header.stamp = stamp
         img.header.frame_id = s.frame_id
-        img.height = img.width = protocol.SIDE
+        img.height = img.width = side
         img.encoding = '16UC1'
         img.is_bigendian = 0
-        img.step = protocol.SIDE * 2
+        img.step = side * 2
         # 0 = no reading (ROS depth image convention), also for readings too close to be real
         mm = array.array('H', (d if d >= self.min_range_mm else 0 for d in image))
         if sys.byteorder != 'little':
@@ -295,12 +304,23 @@ class TofNode(Node):
 
         if self.map_obstacles and mount is not None:
             marks, free = obstacles.classify(
-                image, self.floor_rows[pkt.sensor], mount.z, self.min_range_mm, self.mark_max_mm,
+                image, self.floor_rows[side][pkt.sensor], mount.z, self.min_range_mm, self.mark_max_mm,
                 self.free_max_mm, self.floor_margin_mm, self.stop_box.z_max, self.radial)
             self.obstacle_pubs[pkt.sensor].publish(self.cloud(img.header, marks))
             self.free_pubs[pkt.sensor].publish(self.cloud(img.header, free))
 
         self.publish_near()
+
+    def new_filter(self, index, zone_count):
+        """A fresh near / clear filter for a sensor whose frames have zone_count zones
+        (starts as near, like a sensor not heard from yet)."""
+        frames = self.near_frames or near_frames_for(zone_count)
+        f = NearFilter(self.near_mm, frames, self.min_range_mm)
+        f.zones = zone_count
+        self.near_filters[index] = f
+        self.get_logger().info('{} sensor: {} zones ({}x{}), near after {} frames in a row'.format(
+            self.sensors[index].name, zone_count, zones.side_of(zone_count), zones.side_of(zone_count), frames))
+        return f
 
     @staticmethod
     def cloud(header, points):

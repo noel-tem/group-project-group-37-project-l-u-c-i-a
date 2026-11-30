@@ -177,7 +177,7 @@ and which Pico program sent them. View with `rqt_robot_monitor` or
 | `floor_mm_<name>` | `obstacles.FLOOR_MM` | each sensor's bottom-row floor distances (4 zones, mm); measured values live in `obstacles.py`, which the web page uses too |
 | `base_frame` | `base_link` | parent frame of the `tof_<name>_link` transforms |
 | `near_mm` | 300 | only for a sensor `zones.py` doesn't know: closer than this = near |
-| `near_frames` | 3 | frames in a row before a sensor's near / clear answer changes |
+| `near_frames` | 0 | frames in a row before a sensor's near / clear answer changes; 0 = 3 at 4x4 (60 frames/s), 2 at 8x8 (15 frames/s) |
 | `min_range_mm` | 20 | readings closer than this are glitches (unless half the zones agree: covered) |
 | `publish_imu` | true | publish `imu/data` (`mapping.launch.py` sets it from `use_imu`) |
 | `imu_frame_id` | `imu_link` | frame of `imu/data` |
@@ -199,6 +199,15 @@ the way `tof_node` does (in the path within `--stop`, default 0.15 m); then fram
 glitch, each sensor's 4x4 grid in mm (-1 = no reading, row 0 at the top), the
 IMU's rate and anything the Pico printed. For the hand test, hold a hand about
 15 cm in front of one sensor at a time: only that one should drop and say NEAR.
+
+**8x8** (the Pico's `TOF_SIDE = 8`, since 2026-11-29): 64 zones per sensor at 15
+frames/s instead of 16 at 60. Everything here reads either size from the packets
+(protocol version 3 = 8x8): the images are 8x8, the glitch guard counts half the
+zones as covered, a sensor's answer changes after 2 frames instead of 3 (133 ms),
+and the floor takes the bottom two rows (`obstacles.FLOOR_MM_8X8`). Those floor
+values aren't measured yet: a `tof_check` run in open space prints them ready to
+paste; until then the floor counts as an obstacle at 8x8 (page radar, `tof_layer`),
+so leave "Low obstacles on the map" off.
 
 Checking the distances against a tape measure, and what the Pico's reading
 settings change (which target statuses count, closest-first):

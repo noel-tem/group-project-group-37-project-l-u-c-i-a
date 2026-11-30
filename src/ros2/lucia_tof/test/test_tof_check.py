@@ -38,3 +38,22 @@ def test_tof_node_running(tmp_path):
     assert tof_node_running(str(tmp_path))
     (tmp_path / '12' / 'cmdline').write_bytes(b'python3\x00tof_check\x00')
     assert not tof_node_running(str(tmp_path))
+
+
+def test_check_8x8_prints_8x8_grids_and_the_floor_line():
+    clock = [0.0]
+    seq = [0]
+    frame = [1500] * 48 + [700] * 8 + [600] * 8         # open space: floor in the bottom two rows
+
+    def read():
+        clock[0] += 0.07
+        seq[0] += 1
+        return b''.join(protocol.encode(protocol.Packet(s, 0, seq[0], 1000, 600, tuple(frame))) for s in range(3))
+
+    lines = []
+    check(read, 2.0, clock=lambda: clock[0], out=lines.append)
+    text = '\n'.join(lines)
+    assert '64 of 64 zones see something (8x8)' in text
+    assert '     1500   1500   1500   1500   1500   1500   1500   1500' in text
+    assert 'FLOOR_MM_8X8' in text
+    assert "'middle': [700, 700, 700, 700, 700, 700, 700, 700, 600, 600, 600, 600, 600, 600, 600, 600]" in text

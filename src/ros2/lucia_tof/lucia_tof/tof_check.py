@@ -9,8 +9,11 @@ Twice a second: each sensor's nearest distance, and NEAR when tof_node would
 stop the robot: something in its path within the stop distance (zones.py,
 --stop, default 0.15 m past the front of the Roomba), with the glitch guards
 (near_filter.py). At the end: frames per second, readings too close
-to be real (glitches the filter drops), each sensor's 4x4 grid in mm: each
-zone's median over the run (-1 = no reading in most frames; row 0 at the top), the IMU's rate and the Pico's own messages.
+to be real (glitches the filter drops), each sensor's grid in mm (4x4 or 8x8,
+whichever the Pico sends): each zone's median over the run (-1 = no reading in
+most frames; row 0 at the top), the IMU's rate and the Pico's own messages.
+Last, each sensor's floor (its bottom row at 4x4, bottom two rows at 8x8) as a
+line to paste into lucia_tof/obstacles.py, for a run in open space.
 
 Hand test: hold a hand about 15 cm in front of one sensor at a time; only that
 sensor should drop and say NEAR. Names are the robot's own left / middle /
@@ -22,7 +25,7 @@ import statistics
 import time
 
 from lucia_tof import protocol, zones
-from lucia_tof.near_filter import COVERED_ZONES, INVALID, NearFilter, too_close
+from lucia_tof.near_filter import INVALID, NearFilter, covered_zones, near_frames_for, too_close
 
 NAMES = ['left', 'middle', 'right']
 
@@ -41,11 +44,11 @@ def check(read, seconds, clock=time.monotonic, out=print, min_mm=20, stop_m=0.15
     parser = protocol.Parser(len(NAMES))
     box = zones.StopBox(front=zones.ROOMBA_FRONT_M, ahead=stop_m, half_width=0.25,
                         z_min=0.02, z_max=0.45)
-    filters = [NearFilter(min_mm=min_mm) for _ in NAMES]
+    filters = [None] * len(NAMES)       # made at each sensor's first frame, for its size
     frames = [0] * len(NAMES)
     glitches = [0] * len(NAMES)
     last = [None] * len(NAMES)          # (packet, nearest_mm, near)
-    readings = [[[] for _ in range(protocol.ZONES)] for _ in NAMES]
+    readings = [None] * len(NAMES)      # per zone: the readings over the run
     imu = 0
     texts = []
     start = tick = clock()
@@ -53,8 +56,12 @@ def check(read, seconds, clock=time.monotonic, out=print, min_mm=20, stop_m=0.15
         for item in parser.feed(read()):
             if isinstance(item, protocol.Packet):
                 i = item.sensor
+                n = len(item.distances)
+                if readings[i] is None or len(readings[i]) != n:
+                    readings[i] = [[] for _ in range(n)]
+                    filters[i] = NearFilter(min_mm=min_mm, frames=near_frames_for(n))
                 frames[i] += 1
-                if 0 < too_close(item.distances, min_mm) < COVERED_ZONES:
+                if 0 < too_close(item.distances, min_mm) < covered_zones(n):
                     glitches[i] += 1
                 # As tof_node decides it: distances straight out from the face (tof.yaml radial: false)
                 in_way = zones.in_the_way(item.distances, zones.MOUNTS[NAMES[i]], box, min_mm,
@@ -72,6 +79,7 @@ def check(read, seconds, clock=time.monotonic, out=print, min_mm=20, stop_m=0.15
             out('   '.join('{:>6}: {:14}'.format(n, '-' if l is None else _show(l[1], l[2]))
                            for n, l in zip(NAMES, last)))
     elapsed = max(clock() - start, 1e-9)
+    floors = {}
     out('')
     for i, (n, f, g, l) in enumerate(zip(NAMES, frames, glitches, last)):
         line = '{}: {:.0f} frames/s'.format(n, f / elapsed)
@@ -80,14 +88,23 @@ def check(read, seconds, clock=time.monotonic, out=print, min_mm=20, stop_m=0.15
             continue
         # each zone's median, if it had a reading in at least half the frames
         grid = [round(statistics.median(z)) if len(z) * 2 >= f else -1 for z in readings[i]]
+        side = zones.side_of(len(grid))
         valid = sum(1 for d in grid if d >= 0)
-        out(line + ', {} of 16 zones see something, {} frames with a glitch'.format(valid, g))
-        for r in range(protocol.SIDE):
-            row = grid[protocol.SIDE * r:protocol.SIDE * (r + 1)]
+        out(line + ', {} of {} zones see something ({}x{}), {} frames with a glitch'.format(
+            valid, len(grid), side, side, g))
+        for r in range(side):
+            row = grid[side * r:side * (r + 1)]
             out('   ' + ' '.join('{:6}'.format(d) for d in row))
+        floors[n] = (side, grid[-side * (1 if side == 4 else 2):])
     out('IMU: {:.0f} readings/s   damaged packets: {}'.format(imu / elapsed, parser.crc_errors))
     for t in texts[:10]:
         out('pico says: ' + t)
+    if floors:
+        sides = {s for s, _ in floors.values()}
+        name = 'FLOOR_MM' if sides == {4} else 'FLOOR_MM_8X8'
+        out('')
+        out('Floor, if this ran in open space (lucia_tof/obstacles.py, {}):'.format(name))
+        out('    ' + ', '.join("'{}': {}".format(k, v) for k, (_, v) in floors.items()))
     return {'frames': frames, 'glitches': glitches, 'imu': imu}
 
 

@@ -159,11 +159,14 @@
   #jetsonInfo .sign { font-weight: 700; color: var(--accent); }
   #jetsonInfo .na { color: var(--muted); }
 
-  /* ---- ToF sensors (right column): each sensor's 4x4 zones as seen from behind it ---- */
+  /* ---- ToF sensors (right column): each sensor's 4x4 or 8x8 zones as seen from behind it ---- */
   .tofgrids { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   #mainSlot .tofgrids { flex: 1; align-content: center; gap: 18px; }
   .tofs h4 { margin: 0 0 3px; font-size: 11px; font-weight: 600; color: var(--muted); display: flex; justify-content: space-between; }
   .tofgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; aspect-ratio: 1; }
+  .tofgrid.fine { gap: 1px; }                       /* 8x8: no numbers in the small card (hover shows them) */
+  .tofgrid.fine span { font-size: 0; border-radius: 2px; }
+  #mainSlot .tofgrid.fine span { font-size: 11px; }
   .tofgrid span { display: flex; align-items: center; justify-content: center; border-radius: 3px; font-size: 10px; min-width: 0;
                   font-variant-numeric: tabular-nums; color: #fff; background: var(--pad); overflow: hidden; }
   #mainSlot .tofgrid span { font-size: 16px; }
@@ -1320,7 +1323,7 @@ $('midiPreview').onclick = async () => {
 // whether pictures are arriving; with none, the panel says why and reconnects
 // every few seconds.
 let camOpen = false, camTried = 0;
-const CAM_HELP = 'Is the ZED running? On the Pi: cd src/zed_pi && docker compose up -d';
+const CAM_HELP = 'Is the ZED running? On the Pi, docker ps should list lucia_zed_pi (docker compose -f docker/compose.yml up -d starts it)';
 function camShow(msg) { $('camMsg').textContent = msg; $('camMsg').hidden = !msg; }
 function camConnect() {
   camTried = Date.now();
@@ -1564,7 +1567,7 @@ $('settingsStart').onclick = async () => {
 };
 
 // ---- ToF sensors: on the radar, and the ToF card ------------------------------------
-// /api/tof: each sensor's position and grid (16 zones, mm, as seen from behind it), what
+// /api/tof: each sensor's position and grid (4x4 or 8x8 zones, mm, as seen from behind it), what
 // each zone is (obstacle / floor / high / far / none), the readings as points on the robot,
 // and the stop zone.
 let tofView = null;
@@ -1619,7 +1622,12 @@ function renderTof() {
   const v = tofView, col = colOf(css());
   for (const name of TOF_NAMES) {
     const se = v && v.sensors.find(x => x.name === name), el = $('tofGrid-' + name);
-    if (el.children.length !== 16) el.innerHTML = '<span></span>'.repeat(16);
+    const side = (se && se.side) || 4, zones = side * side;
+    if (el.children.length !== zones) {
+      el.innerHTML = '<span></span>'.repeat(zones);
+      el.style.gridTemplateColumns = `repeat(${side}, 1fr)`;
+      el.classList.toggle('fine', side > 4);
+    }
     $('tofHz-' + name).textContent = se && se.grid ? se.hz.toFixed(0) + ' Hz' : '-';
     [...el.children].forEach((cell, i) => {
       const mm = se && se.grid ? se.grid[i] : 0, kind = se && se.kinds ? se.kinds[i] : 'none';
@@ -1636,7 +1644,9 @@ function renderTof() {
   const st = v && v.stop;
   $('tofStopInfo').textContent = !tofLive() ? 'The ToF sensors run while mapping.'
     : `ToF stop ${st.on ? 'on' : 'off'} (something in its path within ${Math.round(st.ahead * 100)} cm of the front) · `
-      + `low obstacles on the map ${v.map_on ? 'on' : 'off'}`;
+      + `low obstacles on the map ${v.map_on ? 'on' : 'off'}`
+      + (v.sensors.some(x => x.grid && !x.floor_known)
+         ? ' · floor not measured at 8x8 yet: it shows as "something" (run tof_check in open space)' : '');
 }
 
 // ---- Battery, the ZED's detections, telemetry ------------------------------------

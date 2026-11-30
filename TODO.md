@@ -222,7 +222,13 @@ Decided 2026-10-16: built on the **ToF distance sensors** the team is implementi
   60 cm. Correction for the stop in `zones.CORRECTION` (only ever closer; in the path as read *or* corrected
   counts), so the 15 cm stop distance is really 15 cm (was about 9). Pico update loaded on the robot the same
   day: status-9 zones are 2-5% of the side sensors' readings. Results: `docs/setup/tof-accuracy-test.md`
-- [ ] Left and right sensors the same way (6-30 in, board square to each), then their corrections
+- [x] ~~Left and right sensors measured~~ (Christian: not doing it, 2026-11-29; they stay uncorrected)
+- [x] **8x8 zones** (2026-11-29, Christian's choice, for thin objects): the Pico sends 64 zones at 15 frames/s
+  (`TOF_SIDE = 8` in `src/pico2/main.py`, protocol version 3); `lucia_tof`, `tof_check` and the page read 4x4 and
+  8x8 alike; the stop changes after 2 frames at 8x8 (133 ms). Checked here (fake Pico under CPython, stub ROS,
+  the page in a browser); not yet on the robot
+- [ ] On the robot: load the Pico program, `tof_check --seconds 40` in open space (the floor line it prints goes
+  into `obstacles.FLOOR_MM_8X8`), a chair leg in front: does it show (and stop with the ToF stop on)?
 - [ ] On the robot: `docs/setup/tof-accuracy-test.md` (before / after: floor, a board at 15-100 cm, a thin dark
   object in front of a wall, the hand test). Then a per-sensor offset if needed, and new `FLOOR_MM` if the floor
   reads differently with closest-first (until then keep "Low obstacles on the map" off)

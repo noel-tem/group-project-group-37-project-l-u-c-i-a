@@ -27,7 +27,7 @@ tof_node:
     floor_margin_mm: 100        # bottom row: this much shorter than the floor = something on it
     # Each sensor's bottom-row floor distances are in lucia_tof/obstacles.py (FLOOR_MM),
     # which the web page's radar uses too; floor_mm_<name>: [...] here would override them.
-    near_frames: 3              # frames in a row before a sensor's answer changes (~50 ms)
+    near_frames: 0              # frames in a row before a sensor's answer changes; 0 = 3 at 4x4 (50 ms), 2 at 8x8 (133 ms)
     min_range_mm: 20            # closer readings are glitches, unless half the zones agree
     near_mm: 300                # only for sensors zones.py doesn't know: closer than this = near
     publish_imu: true           # IMU readings on imu/data (mapping.launch.py sets this from use_imu)
