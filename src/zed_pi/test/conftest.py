@@ -12,7 +12,7 @@ PACKAGE = os.path.dirname(HERE)
 REPO = os.path.normpath(os.path.join(PACKAGE, '..', '..'))
 
 for path in (PACKAGE,
-             os.path.join(REPO, 'docs', 'jetson-deployment', 'Scripts'),    # Ethan's follow_sender.py
+             os.path.join(REPO, 'docs', 'jetson-deployment', 'Scripts'),    # Ethan's follow_sender.py: test_legacy_match.py only
              os.path.join(REPO, 'src', 'ros2', 'lucia_web')):               # the page's JetsonFeed
     if path not in sys.path:
         sys.path.insert(0, path)

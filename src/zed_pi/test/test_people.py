@@ -1,9 +1,9 @@
-"""MediaPipe's landmarks in follow_sender.py's layout, Ethan's sign rule on them, and the tracker."""
+"""MediaPipe's landmarks in follow_sender.py's layout, Ethan's sign rule on them (arm_signs.py), and the tracker."""
 
 import math
 from types import SimpleNamespace
 
-import follow_sender as ethan
+import arm_signs
 import people
 
 
@@ -29,11 +29,11 @@ def standing(right_wrist_up=False, left_wrist_up=False, hips=True):
 def test_layout_matches_follow_sender():
     points = people.to_pose18(standing(), 1280, 720)
     assert len(points) == 18
-    assert points[ethan.NOSE] == (0.5 * 1280, 0.2 * 720)
-    assert points[ethan.RIGHT_WRIST] == (0.38 * 1280, 0.52 * 720)     # MediaPipe 16
-    assert points[ethan.LEFT_WRIST] == (0.62 * 1280, 0.52 * 720)      # MediaPipe 15
-    assert points[ethan.RIGHT_EYE] == (0.48 * 1280, 0.18 * 720)       # MediaPipe 5
-    assert points[ethan.LEFT_EYE] == (0.52 * 1280, 0.18 * 720)        # MediaPipe 2
+    assert points[arm_signs.NOSE] == (0.5 * 1280, 0.2 * 720)
+    assert points[arm_signs.RIGHT_WRIST] == (0.38 * 1280, 0.52 * 720)     # MediaPipe 16
+    assert points[arm_signs.LEFT_WRIST] == (0.62 * 1280, 0.52 * 720)      # MediaPipe 15
+    assert points[arm_signs.RIGHT_EYE] == (0.48 * 1280, 0.18 * 720)       # MediaPipe 5
+    assert points[arm_signs.LEFT_EYE] == (0.52 * 1280, 0.18 * 720)        # MediaPipe 2
     assert points[people.RIGHT_SHOULDER] == (0.42 * 1280, 0.30 * 720)
     neck = points[people.NECK]
     assert math.isclose(neck[0], 640.0) and math.isclose(neck[1], 0.30 * 720)
@@ -44,23 +44,23 @@ def test_unsure_points_are_missing():
     marks[16] = mark(0.38, 0.52, visibility=0.2)
     marks[12] = mark(0.42, 0.30, visibility=0.1)
     points = people.to_pose18(marks, 1280, 720)
-    assert not people.is_point(points[ethan.RIGHT_WRIST])
+    assert not people.is_point(points[arm_signs.RIGHT_WRIST])
     assert not people.is_point(points[people.RIGHT_SHOULDER])
     assert not people.is_point(points[people.NECK])      # needs both shoulders
 
 
 def test_ethans_sign_rule_on_mediapipe_points():
-    margin = ethan.SIGN_CLEAR_MARGIN_PIXELS
+    margin = arm_signs.CLEAR_MARGIN_PIXELS
     one = people.to_pose18(standing(right_wrist_up=True), 1280, 720)
     both = people.to_pose18(standing(right_wrist_up=True, left_wrist_up=True), 1280, 720)
     none = people.to_pose18(standing(), 1280, 720)
-    assert ethan.classify_arm_sign(one, margin) == 'follow'
-    assert ethan.classify_arm_sign(both, margin) == 'stop'
-    assert ethan.classify_arm_sign(none, margin) is None
+    assert arm_signs.classify_arm_sign(one, margin) == 'follow'
+    assert arm_signs.classify_arm_sign(both, margin) == 'stop'
+    assert arm_signs.classify_arm_sign(none, margin) is None
 
 
 def test_sign_fires_after_being_held():
-    detector = ethan.SignDetector()
+    detector = arm_signs.SignDetector()
     up = people.to_pose18(standing(left_wrist_up=True), 1280, 720)
     assert detector.update(1, up, 0.0) is None
     assert detector.update(1, up, 0.5) is None

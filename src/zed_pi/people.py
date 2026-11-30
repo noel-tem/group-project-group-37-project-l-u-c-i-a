@@ -28,6 +28,17 @@ POSE18_FROM_MEDIAPIPE = (
 MEDIAPIPE_RIGHT_SHOULDER = 12
 MEDIAPIPE_LEFT_SHOULDER = 11
 
+# Lines drawn between POSE_18 points for the skeleton on the video (as follow_sender.py draws them)
+SKELETON_BONES = (
+    (0, 1),
+    (1, 2), (2, 3), (3, 4),
+    (1, 5), (5, 6), (6, 7),
+    (1, 8), (8, 9), (9, 10),
+    (1, 11), (11, 12), (12, 13),
+    (0, 14), (14, 16),
+    (0, 15), (15, 17),
+)
+
 NOSE = 0
 NECK = 1
 RIGHT_SHOULDER = 2

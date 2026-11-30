@@ -12,7 +12,7 @@ services:
     init: true                        # passes "docker compose down" on, so the script lets go of the camera
     restart: "no"                     # runs only when started by hand, never at boot
     volumes:
-      - ../..:/repo:ro                # this checkout: zed_pi.py, and Ethan's follow_sender.py it reuses
+      - ../..:/repo:ro                # this checkout (zed_pi.py and its modules): a git pull + restart, no rebuild
       - ${HOME}/zed-calib:/calib:ro   # the ZED's calibration file SN<serial>.conf (README.md, step 3)
       - /dev:/dev                     # the ZED's /dev/videoN can change when it's replugged
     device_cgroup_rules:

@@ -11,16 +11,21 @@ processor:
 - **People and their pose**: MediaPipe Pose (Google, open source), up to 3 people.
 - **How far away each one is**: from the left and right pictures. More accurate with
   the camera's calibration file (step 3).
-- **Arm signs**: Ethan's rule from `follow_sender.py`, unchanged. One arm up is
-  `follow`, both arms up is `stop`, held about a second.
+- **Arm signs**: Ethan's rule from `follow_sender.py`, unchanged (copied into
+  `arm_signs.py`). One arm up is `follow`, both arms up is `stop`, held about a second.
 - **The page**: gets the same detection messages and video stream as from the
-  Jetson. The page still labels them "Jetson".
+  Jetson (`outputs.py`). The page still labels them "Jetson". The video is drawn and
+  encoded only while someone is watching it (the log line says how many).
 
 **Compared with the Jetson**: no ZED SDK body tracking, rougher distances, and it
 shares the Pi's processor with mapping (it runs at low priority, so mapping goes first).
 
 Files: `zed_pi.py` (main), `people.py` (pose points, ids), `stereo.py` (distance),
+`arm_signs.py` (the sign rule), `outputs.py` (detection messages, video stream),
 `Dockerfile` + `compose.yml` (its own container, next to the robot's), `test/`.
+Nothing here loads the Jetson's `docs/jetson-deployment/Scripts/follow_sender.py`
+(since 2026-11-29); `test/test_legacy_match.py` checks the copied parts still agree
+with it.
 
 ## Deploying it on the Pi
 
@@ -150,8 +155,9 @@ All the settings: `docker compose run --rm zed python3 /repo/src/zed_pi/zed_pi.p
 ## Tests
 
 On a laptop, from this folder: `python3 -m pytest test`. `test_stereo.py` needs
-numpy and OpenCV and is skipped without them. The tests need neither the ZED nor
-MediaPipe.
+numpy and OpenCV and is skipped without them; `test_legacy_match.py` needs the
+Jetson's `follow_sender.py` in the repo and is skipped without it. The tests need
+neither the ZED nor MediaPipe.
 
 **On the Pi (2026-11-29):** it built and ran. 10 pictures/s (the `--rate` cap; the
 camera sends 15/s), pose about 56 ms, about 63 ms per picture in all, so it could

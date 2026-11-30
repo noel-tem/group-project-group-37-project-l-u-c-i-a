@@ -8,10 +8,15 @@ tracking) can't run on it. This reads the ZED as a plain USB camera instead
 - people and their pose: MediaPipe Pose (Google, open source), several at once;
 - how far away each one is: from the two eyes' pictures (stereo.py);
 - the arm signs: Ethan's rule from follow_sender.py, unchanged (one arm up =
-  follow, both = stop, held about a second);
+  follow, both = stop, held about a second): arm_signs.py;
 - out: the same UDP detection messages and MJPEG video stream as
   follow_sender.py, so the web page shows them like the Jetson's (Camera ⚙ →
-  127.0.0.1:8090).
+  127.0.0.1:8090): outputs.py. The video is drawn and encoded only while
+  someone is watching it.
+
+Nothing here loads the Jetson's follow_sender.py any more (2026-11-29): the
+parts it used are copied into arm_signs.py and outputs.py, and
+test/test_legacy_match.py checks they still agree with it.
 
 Runs in its own container next to the robot's: README.md, compose.yml.
 """
@@ -28,9 +33,9 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-sys.path.insert(0, os.path.normpath(os.path.join(HERE, '..', '..', 'docs', 'jetson-deployment', 'Scripts')))
 
-import follow_sender as ethan   # noqa: E402  Ethan's Jetson script: sign rule, messages, video stream (standard library only)
+import arm_signs                # noqa: E402
+import outputs                  # noqa: E402
 import people                   # noqa: E402
 
 EYE_SIZES = {'HD720': (1280, 720), 'VGA': (672, 376)}      # one eye's picture; the ZED sends both side by side
@@ -215,17 +220,24 @@ def _text(cv2, picture, text, corner, size, color, thickness):
     cv2.putText(picture, text, corner, cv2.FONT_HERSHEY_SIMPLEX, size, color, thickness, cv2.LINE_AA)
 
 
-def draw(cv2, left, shown, sign_text, status, width):
-    """The left picture, at most width wide, with each person's skeleton, id and distance (like follow_sender.py)."""
+def draw(cv2, left, shown, sign_text, status, width, resized=None):
+    """
+    The left picture, at most width wide, with each person's skeleton, id and
+    distance (like follow_sender.py). resized: the left picture already shrunk
+    the same way (the pose model's copy), drawn on instead of shrinking it again
+    when it's the right size; it's drawn on, so pass one that isn't needed after.
+    """
     scale = min(1.0, width / float(left.shape[1]))
-    if scale < 1.0:
-        picture = cv2.resize(left, (int(round(left.shape[1] * scale)), int(round(left.shape[0] * scale))),
-                             interpolation=cv2.INTER_AREA)
+    size = (int(round(left.shape[1] * scale)), int(round(left.shape[0] * scale)))
+    if scale < 1.0 and resized is not None and (resized.shape[1], resized.shape[0]) == size:
+        picture = resized
+    elif scale < 1.0:
+        picture = cv2.resize(left, size, interpolation=cv2.INTER_AREA)
     else:
         picture = left.copy()
     for person_id, points, place in shown:
         spots = {i: (int(p[0] * scale), int(p[1] * scale)) for i, p in enumerate(points) if people.is_point(p)}
-        for a, b in ethan.SKELETON_BONES:
+        for a, b in people.SKELETON_BONES:
             if a in spots and b in spots:
                 cv2.line(picture, spots[a], spots[b], (255, 180, 0), 2)
         for spot in spots.values():
@@ -239,13 +251,6 @@ def draw(cv2, left, shown, sign_text, status, width):
     _text(cv2, picture, 'sign: {}'.format(sign_text), (10, 24), 0.6, (0, 200, 255), 2)
     _text(cv2, picture, status, (10, picture.shape[0] - 10), 0.45, (255, 255, 255), 1)
     return picture
-
-
-def start_stream(port):
-    """follow_sender.py's MJPEG server on this port (all addresses), in the background."""
-    server = ethan.ThreadingHTTPServer(('0.0.0.0', port), ethan.VideoStreamHandler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    return server
 
 
 def run(args):
@@ -281,18 +286,20 @@ def run(args):
         min_tracking_confidence=0.5))
     log(f'Pose model: {args.model}')
 
-    sender = ethan.UdpSender(args.host, args.port)
+    sender = outputs.UdpSender(args.host, args.port)
     log(f'Detections to {args.host}:{args.port} (UDP JSON, the same as follow_sender.py)')
-    server = None
+    stream = None
     if args.stream_port:
+        stream = outputs.VideoStream()
         try:
-            server = start_stream(args.stream_port)
+            stream.serve(args.stream_port)
         except OSError as exc:
             log(f"Video: can't use port {args.stream_port} ({exc}); no video.")
+            stream = None
         else:
             log(f'Video: http://<this Pi>:{args.stream_port}/stream.mjpg (page: Camera ⚙ → 127.0.0.1:{args.stream_port})')
 
-    signs = ethan.SignDetector(clear_margin_pixels=ethan.SIGN_CLEAR_MARGIN_PIXELS * eye_height / 720.0)
+    signs = arm_signs.SignDetector(clear_margin_pixels=arm_signs.CLEAR_MARGIN_PIXELS * eye_height / 720.0)
     tracker = people.Tracker(max_jump=0.2 * eye_width)
     patch_half = max(5, int(round(eye_width / 100.0)))          # the square matched between the eyes: 27 px at HD720
     pose_width = min(args.pose_width, eye_width)
@@ -338,19 +345,19 @@ def run(args):
                         fired = {'id': person_id, 'kind': kind}
                     place = find_position(stereo, geometry, gray_left, gray_right, points, patch_half)
                     if place is not None:
-                        records.append(ethan._person_record(person_id, place, conf))
+                        records.append(outputs.person_record(person_id, place, conf))
                     shown.append((person_id, points, place))
                 records.sort(key=lambda r: r['id'])
                 last_people = shown
 
                 if fired is not None:
-                    repeat_sign, repeat_left = fired, ethan.SIGN_REPEAT_MESSAGES
+                    repeat_sign, repeat_left = fired, arm_signs.REPEAT_MESSAGES
                     sign_text = '{} ({})'.format(fired['kind'], fired['id'])
-                    sign_until = now + ethan.SIGN_COOLDOWN_SECONDS
+                    sign_until = now + arm_signs.COOLDOWN_SECONDS
                     log(f'Sign: {fired["kind"]} from ID {fired["id"]}')
                 elif now >= sign_until:
                     sign_text = 'none'
-                packet = ethan._message(sequence, records, repeat_sign if repeat_left > 0 else None)
+                packet = outputs.message(sequence, records, repeat_sign if repeat_left > 0 else None)
                 sender.send(packet)
                 if args.print_messages:
                     log(json.dumps(packet, separators=(',', ':')))
@@ -360,8 +367,9 @@ def run(args):
                     if repeat_left == 0:
                         repeat_sign = None
 
-                if server is not None:
-                    ethan._update_video_frame(cv2, draw(cv2, left, shown, sign_text, status, args.stream_width))
+                if stream is not None and stream.watched:      # nobody watching: no drawing, no JPEG
+                    stream.update(cv2, draw(cv2, left, shown, sign_text, status, args.stream_width,
+                                            resized=None if small is left else small))
 
                 tally['done'] += 1
                 tally['pose_ms'] += pose_ms
@@ -377,8 +385,9 @@ def run(args):
                                 for pid, _, place in last_people) or 'nobody in view'
                 if done:
                     status = 'Pi: {:.1f}/s, pose {:.0f} ms'.format(done / span, tally['pose_ms'] / done)
-                    log('{:.1f} pictures/s done (camera sends {:.1f}/s), pose {:.0f} ms, each picture {:.0f} ms; {}'.format(
-                        done / span, camera_rate, tally['pose_ms'] / done, tally['all_ms'] / done, who))
+                    watching = '' if stream is None else '; {} watching the video'.format(stream.viewers)
+                    log('{:.1f} pictures/s done (camera sends {:.1f}/s), pose {:.0f} ms, each picture {:.0f} ms; {}{}'.format(
+                        done / span, camera_rate, tally['pose_ms'] / done, tally['all_ms'] / done, who, watching))
                 else:
                     status = 'Pi: no pictures'
                     log('No pictures from the camera in the last {:.0f} s.'.format(span))
@@ -390,10 +399,8 @@ def run(args):
                     time.sleep(wait)
     finally:
         grabber.stop()
-        if server is not None:
-            ethan.VIDEO_STOP.set()
-            server.shutdown()
-            server.server_close()
+        if stream is not None:
+            stream.stop()
         sender.close()
         landmarker.close()
 

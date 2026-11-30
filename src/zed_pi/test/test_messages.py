@@ -2,19 +2,19 @@
 
 import json
 
-import follow_sender as ethan
+import outputs
 from lucia_web.logic import JetsonFeed
 
 import zed_pi
 
 
 def packet(people, sign=None):
-    return json.dumps(ethan._message(7, people, sign), separators=(',', ':')).encode()
+    return json.dumps(outputs.message(7, people, sign), separators=(',', ':')).encode()
 
 
 def test_page_reads_a_person():
     feed = JetsonFeed()
-    person = ethan._person_record(3, (2.0, -0.5, 0.25), 97.4)
+    person = outputs.person_record(3, (2.0, -0.5, 0.25), 97.4)
     assert feed.feed(packet([person]), 100.0)
     status = feed.status(100.0)
     assert status['people'] == [{'id': 3, 'dist_m': 2.08, 'conf': 97.4}]
