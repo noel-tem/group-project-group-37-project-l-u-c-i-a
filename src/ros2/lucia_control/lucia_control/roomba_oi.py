@@ -144,8 +144,9 @@ class RoombaOI:
     def beep(self):
         """
         Play two short rising notes. Works in Passive, Safe or Full mode, so call
-        it after start(). Since the Roomba's replies don't reach the Pi, hearing
-        this is the only sign that it received the commands. (ROS2 copy only.)
+        it after start(). Hearing it confirms the Roomba received the commands
+        (with the old cable, whose replies never reached the Pi, it was the only
+        sign). (ROS2 copy only.)
         """
         self.define_song(self.BEEP_SLOT, [(72, 8), (79, 12)])
         self.play_song(self.BEEP_SLOT)

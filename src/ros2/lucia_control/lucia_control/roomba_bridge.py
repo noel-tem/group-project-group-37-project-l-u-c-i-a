@@ -25,8 +25,9 @@ ROS2 node that owns the Roomba's serial port (nothing else may open it).
 - Publishes /odom and the odom->base_link transform, estimated from the speeds
   it COMMANDS the wheels to run at, not from a sensor reading - see
   odometry.py and docs/changelogs/2026-10-09.md for why. This will drift more
-  than real encoder feedback, but it's what's available until the Roomba's
-  sensor replies reach the Pi again.
+  than real encoder feedback. The Roomba's replies reach the Pi since Noel's
+  new cable (2026-11-10), so the wheel encoders are the next step (TODO.md,
+  Phase 1 Step B).
 - publish_tf:=false leaves the odom->base_link transform to robot_localization
   (lucia_bringup's mapping.launch.py), which combines /odom's forward speed
   with the IMU's heading. /odom itself is still published either way.
@@ -35,9 +36,9 @@ ROS2 node that owns the Roomba's serial port (nothing else may open it).
   Roomba was turned off and on, or its battery died and it was put back on. It
   reopens the serial port, wakes the Roomba, sends Start + the mode, and beeps.
   The heartbeat alone can't do that: it only re-sends Safe (131), which a
-  freshly powered-on Roomba ignores until it gets Start (128). Nothing comes back
-  from the Roomba over serial (TODO.md, Phase 1 Step B), so the beep is the only
-  confirmation. The web page's "Reconnect Roomba" button calls it; mapping keeps
+  freshly powered-on Roomba ignores until it gets Start (128). The beep is the
+  confirmation (the battery readings coming back on /battery are another, since
+  the new cable). The web page's "Reconnect Roomba" button calls it; mapping keeps
   running, so the map isn't lost.
       ros2 service call /roomba_bridge/reconnect std_srvs/srv/Trigger
 - Topic ~/song (/roomba_bridge/song, std_msgs/String): JSON {"notes": [[note,

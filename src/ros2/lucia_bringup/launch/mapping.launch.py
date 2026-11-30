@@ -47,8 +47,9 @@ navigation.launch.py the mission node and Nav2), so it overrides them. Default:
 config/no_settings.yaml, which changes nothing.
 
 Runs on the Pi: mapping since 2026-10-16, with Nav2 + Explore since 2026-10-17.
-use_tof:=true is not yet tried (the ToF sensors aren't mounted), and neither
-is tof_node on the Pi (2026-11-10).
+The ToF sensors are mounted and read (tof_check, 2026-11-10); not yet tried on
+the robot: tof_node as the IMU reader during mapping, and the stop itself
+(use_tof:=true).
 """
 
 import os
