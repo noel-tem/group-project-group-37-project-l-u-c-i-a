@@ -21,9 +21,7 @@
 | 9/2/2026 | 30 minutes | Remote | Christian, Ling, Ethan, Noel | Fall Semester Project Update and Plans |
 | 9/18/2026 | 30 minutes | Remote | Christian, Ling, Ethan, Noel | In Person Meeting Plans |
 | 9/29/2026 | 30 minutes | In-person |  Christian, Ling, Ethan, Noel | Future Goals and Additions |
-| | | In-person / Remote | | | |
-| | | In-person / Remote | | | |
-| | | In-person / Remote | | | |
+| 11/6/2026 | 30 minutes | Remote |  Christian, Ling, Ethan, Noel | Robot Update and Future Presentation Plans |
 
 ---
 
@@ -52,6 +50,10 @@
 | 10/12/2026 | 3 hours | In-person | Ling, Ethan | IMU and Nano Setup |
 | 10/16/2026 | 5 hours | In-person | Christian, Ling, Ethan, Noel | IMU and TOF Implementation | 
 | 10/23/2026 | 5 hours | In-person | Christian, Ling, Ethan, Noel | Camera Compatibility and Assignment Work | 
+| 11/10/2026 | 5 hours | In-person | Christian, Ling, Ethan, Noel | CAD Integration and UI Testing | 
+| 11/29/2026 | 5 hours | In-person | Christian, Ling, Ethan, Noel | Debug Testing | 
+
+
 
 ---
 ## Meeting Notes
@@ -489,3 +491,43 @@ Christian, Ling, Ethan, Noel
 - Narrate recording for demo video
 - Finalize branch for 195B Assignment
 - Print out new parts at Makerspace
+
+### 11/6/2026 - Advisor Meeting
+
+**Attendees:**
+Christian, Ling, Ethan, Noel
+
+**Discussion:**
+- Showcased our project to advisor, showing LiDAR and demo process
+
+**Decisions:**
+- Will present our senior project for Wencen's 185 Class on December 1st.
+
+### 11/10/2026 - Team Meeting
+
+**Attendees:**
+Christian, Ling, Ethan, Noel
+
+**Discussion:**
+- Assembled all CAD parts
+- Integrated TOF sensors
+- Added LiDAR UI
+
+**Decisions:**
+- Jetson PI Communication needs to be finalized
+- Wire Organization needs to be done
+- Roomba keeps leaning back due to a lot of devices being held, need to solve weight issue.
+
+### 11/29/2026 - Team Meeting
+
+**Attendees:**
+Christian, Ling, Ethan, Noel
+
+**Discussion:**
+- Testing of UI
+- Test-running and SSHing the roomba, ensuring it's working before Tuesday's presentation.
+- Fixing the Jetson connection.
+
+**Decisions:**
+- The camera feed is distorted. Plan is to get it fixed by the EXPO.
+- For the expo, we plan to make a perimeter of space that the robot can reside in.
