@@ -92,7 +92,8 @@ Several `INFO:` / `WARNING:` lines from MediaPipe at startup are normal. Press
 Ctrl+C to leave the log; it keeps running.
 
 **5. On the page.**
-1. On the camera card, click ⚙ and enter `127.0.0.1:8090`, then save.
+1. On the **Jetson camera** card (right column), click ⚙, type `127.0.0.1:8090` and click
+   Save. The address is kept on the Pi. ⤢ makes the card big.
 2. You should see the left camera's picture with a skeleton and `ID n  2.10 m` on
    each person, and the sign at the top left.
 3. Under the picture and in the header, the detections show like the Jetson's.
@@ -152,7 +153,14 @@ On a laptop, from this folder: `python3 -m pytest test`. `test_stereo.py` needs
 numpy and OpenCV and is skipped without them. The tests need neither the ZED nor
 MediaPipe.
 
-What has been checked: with a photo standing in for the camera (left and right
+**On the Pi (2026-11-29):** it built and ran. 10 pictures/s (the `--rate` cap; the
+camera sends 15/s), pose about 56 ms, about 63 ms per picture in all, so it could
+do about 15/s uncapped. A person at 0.75 m was measured steadily. Still to try:
+distances against a tape measure, the signs, two people, the load while mapping.
+The person's ID climbed to 75 within minutes (close to the camera, cut off at the
+edges?): if signs don't fire reliably, the IDs need to be steadier.
+
+Before that, on a laptop: with a photo standing in for the camera (left and right
 eye 32 px apart), the whole script ran on a laptop. It found the person and
 measured 1.98 m, as expected. It sent the page's messages and served the video.
 That was on a laptop only. The ZED itself, the speed on the Pi and real
