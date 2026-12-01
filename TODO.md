@@ -524,6 +524,9 @@ Pi side:
   Noel's Pico (`72919cfe7798b116`, `/dev/imu`); the old lines stay. That Pico already runs Noel's `main.py`
   (ToF frames and IMU packets seen on the port)
 - [ ] Pull the upside-down IMU fix (after daa0e30) on the Pi and restart the container
+- [ ] **Point the Pi at the repo's new address** (ownership moved to Noel, 2026-12-01; the old SJSU-CMPE-195 URL
+  gives 403): `git remote set-url origin https://github.com/noel-tem/group-project-group-37-project-l-u-c-i-a.git`
+  then `git fetch origin`, in `~/repos/group-project-group-37-project-l-u-c-i-a`. Teammates' clones need the same
 - [ ] Try `ssh lucia@lucia.local` from the laptop on a shared WiFi
 - [ ] Try the Pi 5 power button for a clean shutdown (two presses on the desktop OS)
 - [ ] Optional: let NetworkManager run the hotspot's address server (`ipv4.method shared`) instead of the separate
