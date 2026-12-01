@@ -39,6 +39,7 @@ class SensorState:
         self.last_seq = None
         self.last_frame = None  # time.monotonic() of the last frame
         self.near = True
+        self.floor_warned = False   # said once that its floor isn't known at this frame size
         self.frames = 0
         self.drops = 0
         self.diag_frames = 0
@@ -302,9 +303,19 @@ class TofNode(Node):
             rng.range = max(nearest_mm / 1000.0, rng.min_range)   # covered: as close as it measures
         self.range_pubs[pkt.sensor].publish(rng)
 
-        if self.map_obstacles and mount is not None:
+        floor = self.floor_rows[side][pkt.sensor]
+        if self.map_obstacles and mount is not None and floor is None:
+            # Without its floor distances the floor itself would go on Nav2's map as an
+            # obstacle all around the robot, and nothing could be planned (2026-11-30, 8x8
+            # before its floor was measured: Explore only spun). Leave the map alone.
+            if not s.floor_warned:
+                s.floor_warned = True
+                self.get_logger().warning(
+                    '{} sensor: its floor at {}x{} isn\'t measured, so its readings stay off Nav2\'s map '
+                    '(run tof_check in open space; obstacles.FLOOR_MM_8X8)'.format(s.name, side, side))
+        elif self.map_obstacles and mount is not None:
             marks, free = obstacles.classify(
-                image, self.floor_rows[side][pkt.sensor], mount.z, self.min_range_mm, self.mark_max_mm,
+                image, floor, mount.z, self.min_range_mm, self.mark_max_mm,
                 self.free_max_mm, self.floor_margin_mm, self.stop_box.z_max, self.radial)
             self.obstacle_pubs[pkt.sensor].publish(self.cloud(img.header, marks))
             self.free_pubs[pkt.sensor].publish(self.cloud(img.header, free))

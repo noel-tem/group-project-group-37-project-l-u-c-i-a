@@ -48,6 +48,10 @@ ROS2 node that owns the Roomba's serial port (nothing else may open it).
   Easiest from the page; from a terminal, publish that JSON as the String's data.
 - A serial error (adapter unplugged) is logged instead of crashing the node;
   plug it back in and reconnect.
+- At start and on Reconnect, it checks the Roomba answers at 115200 baud. A
+  Roomba 650 switches itself to 19200 if CLEAN is held while it powers up
+  (2026-11-30: nothing got through until it was switched back by hand); then
+  it's found at 19200 and switched back to 115200, with a warning in the log.
 
 - Publishes the Roomba's battery on /battery (sensor_msgs/BatteryState) every
   battery_period_s (2 s; 0 = off): charge %, voltage, current, charging state,
@@ -76,7 +80,7 @@ from tf2_ros import TransformBroadcaster
 from lucia_control import battery
 from lucia_control.motion import ramp_twist, twist_to_wheel_speeds
 from lucia_control.odometry import Odometry
-from lucia_control.roomba_oi import RoombaOI
+from lucia_control.roomba_oi import open_roomba
 from lucia_control.song import slot_start_times, slots
 
 
@@ -146,8 +150,8 @@ class RoombaBridge(Node):
         self._port = port
         self._serial_error = False
         self.get_logger().info(f'Opening Roomba on {port} (takes a few seconds)')
-        self._roomba = RoombaOI(port)
-        self._roomba.start()
+        # Finds the Roomba at 115200 or 19200 baud and switches it back to 115200 (roomba_oi.open_roomba)
+        self._roomba = open_roomba(port, self.get_logger().warning)
         self._enter_mode()
         if self._oi_mode == 'full':
             self.get_logger().warning(
@@ -277,9 +281,9 @@ class RoombaBridge(Node):
             except (SerialException, OSError):
                 pass
         try:
-            roomba = RoombaOI(self._port)
-            roomba.wake()                   # only does something if the cable has the BRC wire
-            roomba.start()
+            # Wakes it if it doesn't answer (the cable's BRC wire), and puts it back at
+            # 115200 baud if it switched to 19200 (roomba_oi.open_roomba)
+            roomba = open_roomba(self._port, self.get_logger().warning, wake=True)
             if self._oi_mode == 'full':
                 roomba.full_mode()
             else:

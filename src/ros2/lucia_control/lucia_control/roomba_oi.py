@@ -66,6 +66,9 @@ class RoombaOI:
         25: 2, 26: 2, 43: 2, 44: 2,
     }
 
+    OP_BAUD = 129
+    BAUD_CODES = {19200: 7, 115200: 11}     # Baud command codes (OI spec)
+
     def __init__(self, port, baud=115200, timeout=1):
         """
         Open a serial connection to the Roomba.
@@ -75,8 +78,25 @@ class RoombaOI:
             baud:    Baud rate (Roomba 650 default: 115200)
             timeout: Read timeout in seconds
         """
+        self.baud = baud
         self.ser = serial.Serial(port, baud, timeout=2)
         time.sleep(2)  # allow connection to settle
+
+    def answers(self):
+        """True if the Roomba replies to a battery-voltage request at this
+        port's speed (2 bytes within 0.1 s). (ROS2 copy only.)"""
+        try:
+            return len(self.query(bytes([self.OP_SENSORS, self.PKT_VOLTAGE]), 2)) == 2
+        except serial.SerialException:
+            return False
+
+    def set_baud(self, baud):
+        """Tell the Roomba to switch to `baud` (19200 or 115200) and follow it.
+        It keeps that speed until it loses power. (ROS2 copy only.)"""
+        self._send(self.OP_BAUD, self.BAUD_CODES[baud])
+        time.sleep(0.1)                     # the spec asks for 100 ms before the next command
+        self.ser.baudrate = baud
+        self.baud = baud
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -364,3 +384,39 @@ class RoombaOI:
 
     def __exit__(self, *args):
         self.close()
+
+
+def open_roomba(port, log=print, wake=False):
+    """
+    Open the Roomba at 115200 baud, its normal speed, and make sure it answers
+    there. A Roomba 650 switches itself to 19200 baud if CLEAN is held while it
+    powers up (2026-11-30: that happened on the dock, and nothing it was sent
+    at 115200 got through). So if it doesn't answer at 115200, try again after
+    waking it, then at 19200; if it answers there, switch it back to 115200.
+    Returns the RoombaOI (at 115200, after Start). If it answers at neither
+    speed (off, or asleep and the cable can't wake it), it's returned at
+    115200 anyway and a warning is logged, as before. (ROS2 copy only.)
+    """
+    roomba = RoombaOI(port)
+    roomba.start()
+    if roomba.answers():
+        return roomba
+    if wake:
+        roomba.wake()
+        roomba.start()
+        if roomba.answers():
+            return roomba
+    roomba.ser.baudrate = 19200
+    roomba.start()
+    if roomba.answers():
+        log('The Roomba was at 19200 baud (CLEAN held while it powered up?): switching it back to 115200')
+        roomba.set_baud(115200)
+        roomba.start()
+        if roomba.answers():
+            return roomba
+        log('The Roomba did not answer after switching it to 115200 baud')
+        return roomba
+    roomba.ser.baudrate = 115200
+    roomba.start()
+    log('The Roomba is not answering at 115200 or 19200 baud: is it on? (Reconnect Roomba wakes it)')
+    return roomba
