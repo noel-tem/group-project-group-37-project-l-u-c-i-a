@@ -4,6 +4,8 @@ logic.py
 Pure helpers for the web UI, kept free of ROS so they can be tested anywhere.
 """
 
+import array
+import json
 import math
 import os
 import re
@@ -50,11 +52,36 @@ def topic_status(age_s):
     return 'ok'
 
 
+# Signed byte (as its unsigned value) -> what the page gets: 0..100 as they are,
+# above 100 as 100, negative (unknown) as 255. Same rule as the loop in encode_grid.
+_GRID_BYTES = bytes(255 if b >= 128 else min(b, 100) for b in range(256))
+
+
+def _int8_bytes(data):
+    """
+    The cells as raw signed bytes (bytes() of an int8 array), or None if they
+    aren't all whole numbers from -128 to 127. rclpy hands OccupancyGrid data
+    over as array('b'), which is used as it is: a map is up to a few hundred
+    thousand cells, too many for a Python loop every update on the Pi.
+    """
+    if isinstance(data, array.array) and data.typecode == 'b':
+        return data.tobytes()
+    if isinstance(data, (bytes, bytearray, str)):
+        return None                 # 0..255, not signed: the plain loop decides
+    try:
+        return array.array('b', data).tobytes()
+    except (TypeError, OverflowError):
+        return None
+
+
 def encode_grid(data):
     """
     OccupancyGrid data (-1 unknown, 0..100 occupied %) as one byte per cell,
     with unknown as 255, so the browser can unpack it from base64.
     """
+    raw = _int8_bytes(data)
+    if raw is not None:
+        return raw.translate(_GRID_BYTES)
     return bytes(255 if v < 0 else min(int(v), 100) for v in data)
 
 
@@ -147,7 +174,7 @@ CAMERA_DEFAULT_PATH = '/stream.mjpg'   # what the Jetson's scripts serve (zed_st
 
 def camera_url(text):
     """
-    The Jetson camera's stream address from what someone typed: a full
+    A camera's MJPEG stream address (web_ui's camera_url): a full
     'http://host:port/path', or just 'host:port' (http:// and /stream.mjpg are
     added). '' (no camera) for an empty box. Only plain http:// with no user name
     or password: the Pi relays whatever this points at, so it's kept to that.
@@ -164,7 +191,7 @@ def camera_url(text):
         text = 'http://' + text
     parts = urllib.parse.urlsplit(text)
     if parts.scheme != 'http':
-        raise ValueError('Use an http:// address (what the Jetson serves)')
+        raise ValueError('Use an http:// address (an MJPEG stream)')
     if parts.username or parts.password:
         raise ValueError('No user name or password in the address')
     try:
@@ -322,9 +349,17 @@ class Trail:
         return speed if speed <= self.max_speed_mps else None
 
 
+_FREE_BYTES = bytes(range(FREE_MAX + 1))
+
+
 def mapped_area_m2(data, resolution):
     """Open floor in the map, in square meters."""
-    return sum(1 for v in data if 0 <= v <= FREE_MAX) * resolution * resolution
+    raw = _int8_bytes(data)
+    if raw is not None:
+        free = len(raw) - len(raw.translate(None, _FREE_BYTES))     # cells 0..FREE_MAX
+    else:
+        free = sum(1 for v in data if 0 <= v <= FREE_MAX)
+    return free * resolution * resolution
 
 
 def parse_temp(text):
@@ -383,3 +418,60 @@ def cpu_percent(previous, current):
 def log_level_name(level):
     """rcl_interfaces/msg/Log level number as a word."""
     return LOG_LEVELS.get(level, str(level))
+
+
+class JetsonFeed:
+    """
+    What the Jetson sees, from its detection messages: follow_sender.py sends
+    UDP JSON about 10 times a second (docs/jetson-deployment/Scripts):
+        {"seq": n, "people": [{"id", "x", "y", "z", "conf"}, ...],
+         "sign": {"id", "kind"} or null}
+    x, y, z in meters from the camera. A sign is sent once, when it fires, so
+    the last one is kept with its time.
+    """
+
+    def __init__(self):
+        self._last = None           # (time, [people])
+        self._sign = None           # (time, {'id', 'kind'})
+        self._rate = RateMeter()
+        self.bad = 0                # messages that weren't what follow_sender sends
+
+    def feed(self, data, now):
+        """One datagram (bytes). Returns False if it wasn't a detection message."""
+        try:
+            msg = json.loads(data)
+            people_in = msg.get('people') or []
+            if not isinstance(people_in, list):
+                raise ValueError
+        except (ValueError, TypeError, AttributeError):
+            self.bad += 1
+            return False
+        people = []
+        for p in people_in:
+            try:
+                dist = math.sqrt(float(p['x']) ** 2 + float(p['y']) ** 2 + float(p['z']) ** 2)
+                if not math.isfinite(dist):
+                    continue
+                people.append({'id': int(p['id']), 'dist_m': round(dist, 2),
+                               'conf': round(float(p.get('conf', 0.0)), 2)})
+            except (KeyError, TypeError, ValueError):
+                continue
+        self._last = (now, people)
+        self._rate.tick(now)
+        sign = msg.get('sign')
+        if isinstance(sign, dict) and sign.get('kind'):
+            self._sign = (now, {'id': sign.get('id'), 'kind': str(sign['kind'])[:20]})
+        return True
+
+    def status(self, now):
+        """For the page, or None if nothing has arrived yet."""
+        if self._last is None:
+            return None
+        t, people = self._last
+        return {
+            'age_s': round(now - t, 2),
+            'hz': round(self._rate.hz(now), 1),
+            'people': people,
+            'sign': self._sign[1] if self._sign else None,
+            'sign_age_s': round(now - self._sign[0], 1) if self._sign else None,
+        }

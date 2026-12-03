@@ -1,13 +1,19 @@
-# Runs the LUCIA container in the background and starts the web control page
-# (lucia_web) in it. With restart: unless-stopped, it comes back up by itself
-# whenever the Pi boots.
+# Runs the robot's two containers in the background, and again by themselves
+# whenever the Pi boots (restart: unless-stopped):
+# - lucia (lucia_ros2): the ROS 2 workspace; starts the web control page
+#   (lucia_web), which starts mapping from the page
+# - zed (lucia_zed_pi): the ZED camera read on the Pi (src/zed_pi): people,
+#   distance, arm signs, and the page's video. Its own image (MediaPipe,
+#   OpenCV, Python 3.12), so the ROS image stays as it is. Since 2026-11-29;
+#   before that it was started by hand from src/zed_pi/compose.yml.
 #
 # On the Pi, from the repo root:
 #   docker compose -f docker/compose.yml up -d      # start (and at every boot from then on)
-#   docker compose -f docker/compose.yml logs -f    # watch output
-#   docker compose -f docker/compose.yml restart    # after a git pull (rebuilds the code)
+#   docker compose -f docker/compose.yml logs -f    # watch output (add "zed" or "lucia" for one)
+#   docker compose -f docker/compose.yml restart    # after a git pull (rebuilds the ROS code; the ZED reads the checkout)
 #   docker compose -f docker/compose.yml up -d      # after a change to THIS file (restart keeps the old settings)
-#   docker compose -f docker/compose.yml down       # stop, and don't start at boot
+#   docker compose -f docker/compose.yml up -d --build zed   # after a change to src/zed_pi/Dockerfile or requirements.txt
+#   docker compose -f docker/compose.yml down       # stop both, and don't start at boot
 # Then open http://10.42.0.1:8080 on the Pi's hotspot (lucia-control).
 #
 # Devices: all of /dev is shared, and access is allowed by device type instead of
@@ -45,3 +51,21 @@ services:
       && cd /ros2_ws && colcon build
       && source install/setup.bash
       && exec /ros2_ws/install/lucia_web/lib/lucia_web/web_ui"
+
+  zed:
+    build: ../src/zed_pi              # the first build takes 5-10 minutes and needs internet
+    image: lucia/zed-pi:latest
+    container_name: lucia_zed_pi
+    network_mode: host                # video on the Pi's port 8090; detections to web_ui at 127.0.0.1:5005
+    restart: unless-stopped
+    init: true                        # passes "docker compose down" on, so the script lets go of the camera
+    volumes:
+      - ..:/repo:ro                   # this checkout (src/zed_pi): a git pull + restart updates it, no rebuild
+      - ${HOME}/zed-calib:/calib:ro   # the ZED's calibration file SN<serial>.conf (src/zed_pi/README.md, step 3)
+      - /dev:/dev                     # the ZED's /dev/videoN can change when it's replugged
+    device_cgroup_rules:
+      - 'c 81:* rmw'                  # video devices (the ZED); none of the robot's serial devices
+    # nice: mapping gets the CPU first. MediaPipe takes about half of one core; with
+    # nobody watching the video it only finds people (no drawing, no JPEG). No ZED
+    # plugged in: it says so in its log and tries again every 3 s.
+    command: nice -n 10 python3 /repo/src/zed_pi/zed_pi.py

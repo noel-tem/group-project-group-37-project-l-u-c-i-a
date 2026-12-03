@@ -31,12 +31,21 @@ planned first; frontier exploration was moved ahead of it that evening at Christ
 On the robot 2026-10-23: gradual speed changes and carrying on after driving by hand work; tight
 spaces slow it down (slowest speed then raised to 10 cm/s).
 
+2026-11-10: Noel's code merged (`pico2`, `tof_pico`, `new-cable-rts-wake`; Ling's IMU address fix
+came with it). **One Pico 2 for the IMU and the ToF sensors** (decided 2026-11-10): `lucia_tof`'s
+`tof_node` reads it and publishes `/imu/data` too, so it replaced `imu_bridge` in `mapping.launch.py`;
+it reads Noel's `src/pico2/main.py` and Ling's `stream_main.py` alike. "ToF safety stop" is a switch
+in the page's settings (off). Reconnect Roomba wakes the Roomba with either cable.
+
 **Not yet tried on the robot**: from 2026-10-17, clean container stop (`compose.yml`, needs `up -d`
 once), Reconnect Roomba, tunes and MIDI import (the horn played), the 0.23 m footprint, the stuck
 check; from 2026-10-23, the new page layout and the settings menu at Start mapping (Phase 5), and the
-tight-space fixes (ramp keeps the curve, Nav2 look-ahead scales with speed; Phase 4). Written earlier
-and waiting on hardware: the ToF safety gate (`use_tof`, off until the sensors are mounted).
-Next: those first tries (see Phases 1, 4, 5 and "Setup on the Pi"), then the ToF stop.
+tight-space fixes (ramp keeps the curve, Nav2 look-ahead scales with speed; Phase 4); from
+2026-11-10, `tof_node` as the IMU reader, the ToF safety stop switch, and the wake pulse for the
+new cable. Waiting on hardware: the ToF safety stop itself (sensors not mounted).
+Next: those first tries (see Phases 1, 2, 4, 5 and "Setup on the Pi"), then the ToF stop.
+Also next (2026-11-11): `/odom` from the Roomba's wheel encoders instead of commanded speed (Phase 1,
+Step B).
 
 ---
 
@@ -76,17 +85,37 @@ Folder: `src/ros2/lucia_control/`
 **Step B — Position tracking and battery**
 - [x] Checked 2026-09-18: **the Roomba's replies don't reach the Pi.** Battery voltage reads 0, encoders read 0. Driving still works, so the Pi-to-Roomba direction is fine.
 - [x] Rechecked 2026-10-16, counting bytes instead of decoding them: **zero bytes** come back for battery voltage (packet 22) or either encoder (43/44), even while turning a wheel by hand. The old "reads 0" was really "no reply at all" (the driver turns an empty read into 0). The encoders themselves are untested. A beep command played in the same session, so the Roomba was awake and receiving: only the Roomba-to-Pi direction is broken
-- [ ] Fix the reply path (Roomba TX to the adapter's RX, FTDI FT232R). Loopback test: unplug from the Roomba, jumper pins 3 and 4 on the cable's mini-DIN plug, send bytes, see if they echo. Echo → the fault is at the Roomba end (reseat); no echo → the adapter/cable (replace, e.g. a ready-made Create 2 serial cable)
+- [x] **Fixed 2026-11-10 by Noel's new cable: the Roomba's replies reach the Pi** (16224 mV, 2522 of 2697 mAh
+  in the reply check). Was: fix the reply path (Roomba TX to the adapter's RX, FTDI FT232R). Loopback test: unplug from the Roomba, jumper pins 3 and 4 on the cable's mini-DIN plug, send bytes, see if they echo. Echo → the fault is at the Roomba end (reseat); no echo → the adapter/cable (replace, e.g. a ready-made Create 2 serial cable)
+- [ ] Noel's new cable (BG046PKOA, 2026-10-25): its BRC (wake) wire is on RTS; an RTS pulse woke the Roomba,
+  DTR did nothing. `RoombaOI.wake()` pulses RTS and DTR together since 2026-11-10, so Reconnect Roomba works
+  with either cable. On the robot by 2026-11-10 (FTDI FT232R, serial `BG046PKO`; "BG046PKOA" is how Windows
+  shows it); its `/dev/roomba` udev line was added on the Pi that day. Replies come back with it (above).
+  Still to try: Reconnect Roomba (should beep)
 - [x] Added position tracking (`/odom` + the `odom`→`base_link` transform) to the control program (2026-10-09) — **open-loop**, estimated from commanded wheel speed, not a sensor reading, since the cable above isn't fixed yet. Will drift more than real encoder feedback. See `odometry.py` and `docs/changelogs/2026-10-09.md`.
 - [x] Tried `/odom` on the real robot: position and heading both tracked driving + turning correctly.
-- [ ] Once the cable is fixed: measure wheel size and encoder counts per turn (drive a known distance, read the raw counts), then switch `/odom` to use real encoder readings instead of commanded speed. `odometry.py`'s math doesn't change either way — only what feeds it does.
-- [ ] Add battery to the control program (needs the cable fixed too)
+- [ ] **Next (Christian, 2026-11-11): `/odom` from the wheel encoders** instead of commanded speed (possible
+  now that the cable's replies come back). `RoombaOI.read_encoders()` already reads packets 43 / 44; nothing
+  uses it yet. `odometry.py`'s math stays the same; only what feeds it changes. Steps:
+  1. On the robot: read the raw counts while turning a wheel by hand, then while driving backward. Do they
+     count down in reverse, or only up? That decides whether the direction comes from the counts or from
+     the commanded speed
+  2. Drive a known distance (1 m) and turn in place 360°, and check iRobot's numbers against it: 508.8
+     counts per wheel turn, 72 mm wheel (≈ 0.44 mm per count), 235 mm between the wheels
+  3. `roomba_bridge`: read both counts each cycle (one Query List request), take the change since the last
+     read (the count wraps at 65535), turn it into each wheel's speed and feed `Odometry.update()`. Fall
+     back to commanded speed when a read fails
+  4. Map a room with it and compare with `room2.png`: straighter walls, no doubled wall
+- [x] Battery (2026-11-10): `roomba_bridge` reads charging state, voltage, current, temperature, charge and capacity in
+  one Query List request every 2 s (`battery.py`, 0.1 s read timeout so driving isn't held up) and publishes
+  `/battery` (`sensor_msgs/BatteryState`); the page shows it in the header and Telemetry. Tested here; not yet on
+  the robot
 - [x] Recover after the Roomba is power-cycled (2026-10-17, not yet tried on the robot): a **Reconnect Roomba** button on
   the page calls `roomba_bridge`'s `~/reconnect` service, which reopens the port, wakes the Roomba (BRC pulse), sends
   Start + Safe and beeps; mapping keeps running. It's manual because nothing comes back from the Roomba, so
   `roomba_bridge` can't tell it was power-cycled (and sending Start every second would drop it to Passive each time).
   Also: a serial error (adapter unplugged) is now logged instead of crashing `roomba_bridge`
-- [ ] Automatic recovery once the reply cable works (read the OI mode, packet 35, and re-send Start only when needed)
+- [ ] Automatic recovery, now that the reply cable works (read the OI mode, packet 35, and re-send Start only when needed)
 
 ---
 
@@ -117,10 +146,25 @@ without waiting on the Roomba cable.
 - [x] udev rule `/dev/imu` added to `/etc/udev/rules.d/99-lucia.rules` (2026-10-16), matching the Pico's serial `fd92d5f577b9417b` (the ToF Pico has the same vendor/product ID). Confirm `ls -la /dev/imu` shows the link, and use `--device=/dev/imu` in the `docker run` command
 - [x] `imu_bridge` on the Pi (2026-10-16): 50 readings/s, 0 bad lines. A quarter turn left by hand read +94.7° (positive = left, the ROS convention) and came back to about +1-2° when turned back
 - [ ] Mount the IMU flat and fixed on the robot; note which way its axes point (needs a `base_link`→`imu_link` transform, like the lidar's)
+- [x] The IMU on the robot's Pico (since 2026-11-10) is **upside down** and can't be turned over: gravity read
+  −9.87 m/s² on its z axis. The EKF takes heading and turn rate only from the IMU, so the turn rate would have
+  come out backwards. `tof_node` now turns the readings over (2026-11-10): it tells from gravity with Noel's
+  `main.py`, from `imu_upside_down` (true in `lucia_tof/config/tof.yaml`) with `stream_main.py`. Checked with
+  the captured reading and a simulated left turn; not yet on the robot
+- [ ] On the robot: turn it left by hand during mapping; `angular_velocity.z` in `/imu/data` should be positive
 - [x] Fusion (runs on the Pi since 2026-10-16, `room2.png`): `lucia_bringup/config/ekf.yaml` takes forward speed from `/odom` and heading + turn rate from `/imu/data`; `roomba_bridge` gained `publish_tf` (off when the EKF runs) and now fills in `/odom`'s twist with rough variances. `ros2 launch lucia_bringup mapping.launch.py` starts roomba_bridge + imu_bridge + EKF + lidar + slam_toolbox (`use_imu:=false` = the first-map setup)
 - [x] Image rebuilt on the Pi (about 6.5 min); plain `colcon build` skips `lucia_vision`. `mapping.launch.py` starts cleanly: `imu_bridge` on `/dev/imu`, `roomba_bridge` hands `odom`→`base_link` to the EKF, slam_toolbox registers the lidar, no warnings (2026-10-16)
 - [x] Mapped the same room again with the IMU (`room2.png`, 2026-10-16): walls are single thin lines with square corners and much less speckle; the doubled wall from `room1.png` is gone. One run each with different starting headings, so not a controlled comparison, but the heading fix is clearly visible
-- [ ] `imu_bridge`: skip the first, partial line after opening the port (it shows up as a harmless `Pico: 01477,...` log line)
+- [ ] Skip the first, partial line after opening the port (a harmless `pico: 01477,...` log line; `tof_node` does it too now)
+- [x] **One Pico for the IMU and the ToF sensors** (decided 2026-11-10). Only one program may open it, so
+  `lucia_tof`'s `tof_node` now publishes `/imu/data` (same frame, variances and topic as `imu_bridge`) and
+  replaced `imu_bridge` in `mapping.launch.py`. It reads Noel's `src/pico2/main.py` packets (100 Hz, with
+  acceleration) and Ling's `stream_main.py` lines alike, so nothing needs switching when the Pico's code
+  changes. Noel's `main.py` now also finds the IMU at 0x4A (the robot's; it only tried 0x4B) and keeps
+  streaming the IMU without the ToF sensors (it used to stop at a missing sensor). Tested here with a
+  simulated Pico and stub ROS; not yet on the robot
+- [ ] On the robot: Start mapping, IMU light green, `ros2 topic hz /imu/data` about 50/s (100/s once
+  `src/pico2/main.py` is loaded)
 
 ---
 
@@ -130,18 +174,66 @@ Folder: `src/ros2/lucia_bringup/`
 
 Decided 2026-10-16: built on the **ToF distance sensors** the team is implementing
 (`src/tof_pico/`, VL53L5CX on a Pico), not the lidar. Waits until those are ready.
-- [x] ToF Pico → Pi → ROS2: Noel's `lucia_tof` package (branch `tof_pico`, not merged into `dev` yet).
-  Publishes an 8x8 distance grid and nearest reading per sensor, and `tof/near` (Bool: true = something
-  within 300 mm, or a sensor silent). Before it goes on the Pi: its udev rule (`99-lucia-tof.rules`) matches
-  any MicroPython Pico (`2e8a:0005`) without a serial number, so `/dev/lucia_tof` can grab the IMU Pico
-  too. Add the ToF Pico's `ATTRS{serial}`, like the `/dev/imu` rule
+- [x] ToF Pico → Pi → ROS2: Noel's `lucia_tof` package, merged 2026-11-10 (from `pico2`, which includes
+  `tof_pico`). Three sensors at 4x4 and 60 Hz each: a distance grid and nearest reading per sensor, and
+  `tof/near` (Bool: true = something within 300 mm, or a sensor silent). The ToF sensors share the IMU's
+  Pico (`/dev/imu`, matched by serial), so its old any-Pico udev rule (`/dev/lucia_tof`) is gone
 - [x] "Stop if something's too close" node (2026-10-16; runs in pass-through on the Pi, the blocking path not yet tried): `lucia_bringup` `safety_gate`.
   Everything that drives (page, Nav2, mission) publishes `/cmd_vel`; the gate passes it to `/cmd_vel_safe`,
   which `roomba_bridge` listens to in `mapping.launch.py`. With `use_tof:=true` it blocks forward motion
   while `tof/near` is true or silent; turning and backing up still pass so Nav2 can turn away. Default
   `use_tof:=false` = pass-through. Rules in `safety_logic.py` (tested)
-- [ ] Merge `lucia_tof` (with the udev fix), mount the sensors, add its node to `mapping.launch.py` under `use_tof`
-  (the gate's stop is ramped like every stop: about 2 cm extra at 15 cm/s, 8 cm at 30 cm/s, inside the 300 mm)
+- [x] `tof_node` in `mapping.launch.py` (2026-11-10): starts when `use_imu` or `use_tof` is on. "ToF safety
+  stop" in the page's settings sets `use_tof` (off by default)
+- [x] ToF sensors checked on the robot (2026-11-10, Noel's Pico with his `main.py`, read straight from `/dev/imu`
+  with mapping stopped): all three at 60 frames/s, IMU 88/s, no damaged packets. Hand test: each sensor alone
+  dropped to 16-26 cm and flagged NEAR, so left / middle / right are in the right order, and they're the robot's
+  own left / middle / right (Christian; Noel's comment said "as seen standing in front", corrected). The cones
+  overlap: a hand between two shows in both. The bottom rows of middle and right see the floor at 53-66 cm,
+  beyond the 30 cm NEAR line
+- [x] Glitch: the middle sensor sent "0 mm NEAR" twice in 10 s with nothing in front of it (2026-11-10). `tof_node`
+  now decides near itself (`lucia_tof/near_filter.py`): drops readings under 20 mm unless half the zones agree
+  (covered), and a sensor's answer changes only after 3 frames in a row (about 50 ms). Tested here; not yet on
+  the robot. `ros2 run lucia_tof tof_check` replaces the pasted check script and counts glitches
+- [x] Where the sensors sit (Christian, 2026-11-10, bracket drawing): 25.4 cm up, level; middle straight ahead,
+  7.6 cm behind the Roomba's front; left / right on the bracket's side faces at 72.5° outward, 1.6 cm to the
+  side and 1.2 cm behind the middle one (`lucia_tof/zones.py`). The bracket can't be tilted
+- [x] The stop only counts what's **in the robot's path** (2026-11-10): within its width, no further than the
+  page's new **"ToF stop distance"** (default 15 cm past the Roomba's front; it was 30 cm from the sensors, about
+  22 cm past the front). Before, the side sensors (almost sideways) would have blocked forward driving along
+  any wall. Tested with the robot's recorded grids and a simulated wall; not yet on the robot
+- [ ] The stop itself (ramped like every stop: about 2 cm extra at 15 cm/s, 8 cm at 30 cm/s): "ToF safety
+  stop" on, drive toward a wall by keyboard; also along a wall (it must not stop)
+- [x] Checked on the robot (2026-11-10, `tof_check`): column 0 is the sensor's left, row 0 the top (no flips);
+  distances straight out from the face; each sensor sees the floor only in its bottom row (left ~70 cm,
+  middle ~63, right ~55: the bracket isn't perfectly level)
+- [x] Low obstacles on Nav2's map (2026-11-10): `tof_node` publishes obstacle and free-space points per sensor
+  (`obstacles.py`: the floor by each sensor's measured bottom-row distance, obstacles up to 1 m, nothing higher
+  than the robot) and where the sensors sit (`/tf_static`). Nav2's `tof_layer` in both costmaps marks them and
+  clears only from 0.7 m out, so a low object stays marked after it drops out of view. Page setting **"Low
+  obstacles on the map"**, off by default. Tested here (geometry, robot's grids, stub ROS); not yet on the robot
+- [ ] On the robot: Nav2 starts with `tof_layer` (Logs: no costmap errors); with it on, the robot still drives
+  through open space (no ghost obstacles from the floor); a shoe or box lower than the lidar in its way gets
+  planned around in Explore / goto
+- [x] Pico update for accuracy (2026-11-29, branch `refactor`, `src/pico2/main.py`): zones with target status 9
+  ("valid, large pulse") are kept, not only 5; each zone reports the closest target, not the strongest; a
+  `zone status` count every 30 s. Checked under CPython with a fake sensor; not yet loaded on the robot's Pico
+- [x] Middle sensor measured (2026-11-29, flat cabinet door, 6-30 in): about 6 cm too long at 15 cm, right from
+  60 cm. Correction for the stop in `zones.CORRECTION` (only ever closer; in the path as read *or* corrected
+  counts), so the 15 cm stop distance is really 15 cm (was about 9). Pico update loaded on the robot the same
+  day: status-9 zones are 2-5% of the side sensors' readings. Results: `docs/setup/tof-accuracy-test.md`
+- [x] ~~Left and right sensors measured~~ (Christian: not doing it, 2026-11-29; they stay uncorrected)
+- [x] **8x8 zones** (2026-11-29, Christian's choice, for thin objects): the Pico sends 64 zones at 15 frames/s
+  (`TOF_SIDE = 8` in `src/pico2/main.py`, protocol version 3); `lucia_tof`, `tof_check` and the page read 4x4 and
+  8x8 alike; the stop changes after 2 frames at 8x8 (133 ms). Checked here (fake Pico under CPython, stub ROS,
+  the page in a browser); not yet on the robot
+- [ ] On the robot: load the Pico program, `tof_check --seconds 40` in open space (the floor line it prints goes
+  into `obstacles.FLOOR_MM_8X8`), a chair leg in front: does it show (and stop with the ToF stop on)?
+- [ ] On the robot: `docs/setup/tof-accuracy-test.md` (before / after: floor, a board at 15-100 cm, a thin dark
+  object in front of a wall, the hand test). Then a per-sensor offset if needed, and new `FLOOR_MM` if the floor
+  reads differently with closest-first (until then keep "Low obstacles on the map" off)
+- [ ] Noel's known gaps (`lucia_tof/README.md`): image orientation (`flip_h` / `flip_v`) and radial vs.
+  straight-ahead distance not checked; no `base_link`→`tof_*_link` transforms yet
 - [ ] Test it on its own, driving by keyboard toward a wall, before Explore relies on it
 
 ---
@@ -208,8 +300,8 @@ Nav2's progress checker watches the same open-loop odom, so a stuck robot went u
   then Explore skips that frontier, HOME / go-to try again. 3 in a row without reaching a goal: stop,
   play a tune for help. Driving by hand it only says so. Page: **Really moving?** metric, red **!** on
   the map. `stuck_check:=false` on the mission node turns it off
-- [ ] On the robot: drive Explore into something low the lidar can't see; noticed in 2-3 s? Backs up and
-  goes elsewhere? No false "stuck" in a normal Explore or a hallway (watch Really moving? and Logs)
+- [x] On the robot: Explore ran into something low the lidar can't see and backed off on its own (Christian,
+  reported 2026-11-10; height unknown). Still to watch: no false "stuck" in a normal Explore or a hallway
 - [ ] Later: tell Nav2 where it got stuck (a small obstacle layer of stuck spots, which the lidar can't
   clear), so plans route around them; today only the frontier is skipped
 
@@ -228,6 +320,12 @@ Folder: `src/ros2/lucia_bringup/`
 ## Phase 5 — One command starts everything
 
 Folder: `src/ros2/lucia_bringup/`, `src/ros2/lucia_web/`, `docker/compose.yml`
+- [x] Page layout v3 (2026-11-10, Christian's list): three columns: radar + metrics + controls | map + drawer |
+  Jetson camera + ToF sensors + telemetry. ⤢ swaps the radar, camera or ToF card into the middle (remembered per
+  browser). The radar shows the ToF sensors (fans, low obstacles orange, floor grey, the stop zone); the ToF card
+  shows the three 4x4 grids; Telemetry: Roomba battery, graphs (battery 10 min, current, speed, Pi temperature),
+  message rates, Pi. Header: ToF and Jetson lights, battery. Checked here in a browser against fake robot data
+  (wide, laptop, dark, phone); not yet on the robot
 - [x] `mapping.launch.py`: control + IMU + EKF + lidar + slam_toolbox (2026-10-16). Same evening: + safety gate (`use_tof`) and Nav2 + mission (`use_nav`); Nav2 runs on the robot since 2026-10-17, `use_tof:=true` not yet tried
 - [x] Web control page `lucia_web` (2026-10-16, working on the Pi the same day, see below): status lights for lidar/IMU/wheels,
   Start/Stop mapping (runs `mapping.launch.py`, IMU on/off), live map with the robot's position, hold-to-drive pad
@@ -320,11 +418,45 @@ same web page.
   wrong address, recovery); not yet on the Pi
 - [x] Page: **Camera** in the map toolbar opens the camera over the map's corner (bigger / smaller, address,
   close). Overlay on/off = which script runs on the Jetson
-- [ ] Page: a Jetson light in the header (messages arriving), people as dots on the radar (needs the UDP
-  detections into `web_ui`)
-- [ ] On the robot: the Jetson reachable from the Pi (the Ethernet link, or the hotspot), and the stream
-  smooth over the hotspot
+- [x] Page (2026-11-10): `web_ui` listens for the Jetson's UDP detections (port 5005, `logic.JetsonFeed`): a Jetson
+  light in the header, and under the camera how many people, how far, and the last sign. The camera has its own
+  card in the right column (⏸ pauses it, ⤢ makes it big)
+- [ ] People as dots on the radar (needs which way the ZED's x / y / z point, and where the ZED sits on the robot)
+- [x] The Jetson link (2026-11-10): Ethernet cable Pi ↔ Nano. Pi `192.168.1.1` (static), its `dnsmasq` gives the
+  Nano's MAC (`48:b0:2d:5b:0e:c3`) `192.168.1.2` and nothing else; `follow_sender.service` sends to
+  `--host 192.168.1.1`. Lease and ping work. Setup and checks: `docs/setup/ros2-pi.md`, "The Jetson link"
+- [x] The camera stream over the link (2026-11-10): `curl` from the Pi gives 200, about 10 frames a second; on the
+  page: Camera → ⚙ → `192.168.1.2:8080`. First the ZED wasn't detected (replugged, Jetson restarted), then the Nano
+  switched itself off twice with the camera running: the adapter on hand is too weak. It stays on in **5 W mode**
+  (`sudo nvpmodel -m 1` on the Jetson), with slower detection
+- [ ] A 5 V 4 A adapter for the Nano on the bench (ask Ethan which one he used 2026-10-23), then `sudo nvpmodel -m 0`
+  for full power. Is the stream smooth on the page over the hotspot? Even in 5 W mode it isn't enough
+  (2026-11-11): the Nano restarted by itself, `dmesg` showed `soctherm: OC ALARM` (its over-current alarm) and the
+  ZED failing to connect (`error -71`, "Cannot enable"), so the camera was gone. Stopgap: a powered USB 3 hub for
+  the ZED
+  2026-11-29, ZED on a powered hub, Nano on micro-USB in 5 W mode: the camera works but the stream comes through
+  torn (bands of shifted rows), `OC ALARM` every second. The USB link is fine (SuperSpeed, no errors); the Nano
+  throttles itself. No 5 V 4 A barrel supply on hand, so micro-USB is it for now
+- [x] Tried `follow_sender.py --resolution VGA` (added 2026-11-29, default HD720): **no help on micro-USB**. The
+  Nano restarted while the camera started, then no picture at all, `OC ALARM` went on and the ZED threw USB
+  errors (`uvcvideo: Non-zero status (-71)`). Back on HD720 (torn but a picture). Only more power fixes it. The
+  option stays (untested with proper power). Unplugging the ZED while the script runs trips the camera driver
+  (kernel trace, ZED gone from `lsusb` until a restart): `sudo systemctl stop follow_sender.service` first
 - [ ] Sign test: does a raised hand at 1.5-2 m stay in view and fire `follow`?
+- [x] **The ZED on the Pi itself** (proof of concept, branch `zed-on-pi`, 2026-11-29; not merged): with the Jetson
+  short of power, `src/zed_pi/` reads the ZED as a plain USB camera on the Pi (powered USB 3 hub, blue port) and runs
+  MediaPipe Pose on the Pi's CPU in its own container, with distance from the two eyes and Ethan's sign rule and
+  message format. On the Pi: 10 pictures/s (the cap; camera 15/s), pose ~56 ms, ~63 ms per picture, a person at
+  0.75 m measured steadily. On the page: Camera ⚙ → `127.0.0.1:8090`. Steps: `src/zed_pi/README.md` on that branch
+- [ ] ZED on the Pi, still to try: distance at 1 / 2 / 3 m against a tape measure, the signs (`follow`, `stop`), two
+  people, the load while mapping. The person's id was already 75 after a few minutes (close to the camera, cut off at
+  the edges?): if signs don't fire reliably, make the ids steadier. Later: start/stop it from the page, label the card
+- [x] **The ZED is part of the robot** (2026-11-29, branch `refactor`, Christian's request): `docker/compose.yml` starts
+  it at boot with the robot's container (service `zed`; `src/zed_pi/compose.yml` is gone), and the page's camera card is
+  the **ZED camera**, with no address to type (`web_ui` parameter `camera_url`, default the ZED on the Pi). Header
+  light and telemetry say ZED. Checked here with stub ROS; not yet on the Pi
+- [ ] On the Pi: after `up -d` and a reboot, `docker ps` lists `lucia_zed_pi`; the card shows the picture by itself;
+  mapping still runs smoothly with the ZED always on (`top`: about half a core for it, at low priority)
 
 Flow: ZED 2 → Nano (finds people, reads the sign) → network → Pi node (`/person`, `/gesture`) → mission `follow`
 → `safety_gate` → wheels
@@ -341,8 +473,7 @@ Decide first:
   and two ROS2 versions talking to each other isn't officially supported. Suggested: Ethan's Python script sends a
   small JSON message over UDP about 10 times a second (person ID, position in meters, gesture), and a node on the Pi
   turns it into ROS2 topics. The Nano stays plain Python and the Pi side can be tested on the laptop
-- [ ] **The link.** A short Ethernet cable Nano ↔ Pi with fixed addresses (the Pi's Ethernet port is free while it
-  runs the hotspot), or the Nano joins `lucia-control` (needs WiFi on the Nano; check the Waveshare board)
+- [x] **The link.** Ethernet cable Nano ↔ Pi, the Pi hands the Nano its address (2026-11-10, see above)
 
 Nano side (Ethan's area):
 - [ ] Body tracking runs on the Nano fast enough (aim for 10 Hz or more). Check whether SDK 3.8.2 can run it
@@ -388,6 +519,14 @@ Pi side:
   ignored SIGTERM, so every restart/shutdown waited 30 s and force-killed everything (the Roomba could keep driving).
   `compose.yml` now has `init: true` and starts `web_ui` directly. On the Pi: `docker compose -f docker/compose.yml up -d`
   once (restart keeps old settings), then `time docker compose -f docker/compose.yml restart` should take seconds
+- [x] 2026-11-10 update on the Pi: pulled `dev` (daa0e30), container rebuilt with `lucia_tof`
+  (`ros2 pkg executables lucia_tof` → `tof_node`). Added udev lines for the new Roomba cable (`BG046PKO`) and
+  Noel's Pico (`72919cfe7798b116`, `/dev/imu`); the old lines stay. That Pico already runs Noel's `main.py`
+  (ToF frames and IMU packets seen on the port)
+- [ ] Pull the upside-down IMU fix (after daa0e30) on the Pi and restart the container
+- [ ] **Point the Pi at the repo's new address** (ownership moved to Noel, 2026-12-01; the old SJSU-CMPE-195 URL
+  gives 403): `git remote set-url origin https://github.com/noel-tem/group-project-group-37-project-l-u-c-i-a.git`
+  then `git fetch origin`, in `~/repos/group-project-group-37-project-l-u-c-i-a`. Teammates' clones need the same
 - [ ] Try `ssh lucia@lucia.local` from the laptop on a shared WiFi
 - [ ] Try the Pi 5 power button for a clean shutdown (two presses on the desktop OS)
 - [ ] Optional: let NetworkManager run the hotspot's address server (`ipv4.method shared`) instead of the separate

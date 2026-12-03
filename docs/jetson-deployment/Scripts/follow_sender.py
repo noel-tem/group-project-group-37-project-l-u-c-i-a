@@ -16,7 +16,12 @@ SEND_INTERVAL_SECONDS = 0.10
 SIGN_HOLD_SECONDS = 1.0
 SIGN_COOLDOWN_SECONDS = 2.0
 SIGN_REPEAT_MESSAGES = 4
-SIGN_CLEAR_MARGIN_PIXELS = 12.0
+SIGN_CLEAR_MARGIN_PIXELS = 12.0   # at HD720; scaled to the picture height
+
+# --resolution choices: the ZED 2's picture height for each (one eye). VGA is
+# lighter on the Nano (fewer pixels to read over USB and to process), for when
+# it can't get enough power; people far away are detected less reliably.
+RESOLUTION_HEIGHTS = {"HD720": 720, "VGA": 376}
 
 NOSE = 0
 RIGHT_WRIST = 4
@@ -456,7 +461,12 @@ def run_sender(args):
 
     zed = sl.Camera()
     sender = UdpSender(args.host, args.port)
-    sign_detector = SignDetector()
+    sign_detector = SignDetector(
+        clear_margin_pixels=(
+            SIGN_CLEAR_MARGIN_PIXELS
+            * RESOLUTION_HEIGHTS[args.resolution] / 720.0
+        ),
+    )
 
     positional_tracking_enabled = False
     object_detection_enabled = False
@@ -471,7 +481,9 @@ def run_sender(args):
 
     try:
         init_params = sl.InitParameters()
-        init_params.camera_resolution = sl.RESOLUTION.HD720
+        init_params.camera_resolution = getattr(
+            sl.RESOLUTION, args.resolution
+        )
         init_params.camera_fps = int(args.fps)
         init_params.depth_mode = sl.DEPTH_MODE.PERFORMANCE
         init_params.coordinate_units = sl.UNIT.METER
@@ -716,6 +728,13 @@ def parse_args(argv):
         type=int,
         choices=(15, 30),
         default=15,
+    )
+
+    parser.add_argument(
+        "--resolution",
+        choices=sorted(RESOLUTION_HEIGHTS),
+        default="HD720",
+        help="camera picture size; VGA needs less power and USB bandwidth",
     )
 
     parser.add_argument(

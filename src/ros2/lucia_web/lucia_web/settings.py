@@ -51,6 +51,16 @@ SETTINGS = [
     # Robot and sensors
     Setting('use_imu', 'Robot', 'Use the IMU', 'bool', True,
             help='Heading from the IMU (straighter maps). Off: wheels only, if the IMU is unplugged.'),
+    Setting('use_tof', 'Robot', 'ToF safety stop', 'bool', False,
+            help='Stops forward driving while the ToF sensors see something in its path (see the '
+                 'next setting), or send nothing. Turning and backing up still work.'),
+    Setting('tof_stop', 'Robot', 'ToF stop distance', 'float', 0.15, 0.05, 0.40, 0.01, 'm',
+            'How far past the front of the Roomba something in its path stops it (it brakes a few cm '
+            'more). Things lower than about 15 cm can drop out of the sensors\' view before it gets '
+            'this close.'),
+    Setting('tof_map', 'Robot', 'Low obstacles on the map', 'bool', False,
+            help='Puts what the ToF sensors see low down (lower than the lidar) on Nav2\'s map, so it '
+                 'steers around it. New: if the robot hesitates in open space, turn this off.'),
     Setting('robot_radius', 'Robot', 'Robot radius', 'float', 0.23, 0.15, 0.40, 0.01, 'm',
             'Center to its furthest edge (18 in across = 0.23). For planning, the tight-space slowdown and drawing.'),
     # Tight spaces (safety_gate)
@@ -177,7 +187,8 @@ def ros_params(s):
 
     def costmap():      # a fresh dict each time: shared ones come out as YAML aliases
         return {'ros__parameters': {'robot_radius': radius,
-                                    'inflation_layer': {'inflation_radius': radius + INFLATION_MARGIN_M}}}
+                                    'inflation_layer': {'inflation_radius': radius + INFLATION_MARGIN_M},
+                                    'tof_layer': {'enabled': bool(s['tof_map'])}}}
     return {
         'roomba_bridge': {'ros__parameters': {
             'max_speed_mm_s': float(s['top_speed']) * 1000.0,
@@ -195,6 +206,13 @@ def ros_params(s):
             'ahead_slow_m': float(s['tight_ahead_slow']),
             'ahead_fast_m': float(s['tight_ahead_fast']),
             'robot_radius_m': radius,
+        }},
+        'tof_node': {'ros__parameters': {
+            'stop_distance_m': float(s['tof_stop']),
+            'half_width_m': radius + CLEARANCE_MARGIN_M,     # its path: as wide as the robot, plus a little
+            # The obstacle / free-space clouds only feed Nav2's tof_layer: sent only while it's on
+            # (360 messages a second otherwise, received by both costmaps for nothing)
+            'map_obstacles': bool(s['tof_map']),
         }},
         'mission': {'ros__parameters': {
             'robot_radius_m': radius,

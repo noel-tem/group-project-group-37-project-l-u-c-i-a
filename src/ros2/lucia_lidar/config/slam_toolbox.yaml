@@ -6,10 +6,10 @@
 # max_laser_range and minimum_range, taken from lidar_reader.py's own reported
 # RPLidar A2M8 limits (12.0 m max, 0.15 m min).
 #
-# Known limitation: wheel-based odometry (/odom) isn't available yet - see
-# TODO.md "Phase 1 Step B" - so scan matching has no motion prediction to
-# correct yet. The map will likely be rougher until that's fixed. Revisit
-# these settings once /odom exists.
+# Motion prediction: /odom is open-loop (commanded wheel speed, since
+# 2026-10-09), combined with the IMU's heading by the EKF (lucia_bringup
+# ekf.yaml, since 2026-10-16). Revisit these settings once the wheel encoders
+# feed /odom (TODO.md, Phase 1 Step B).
 #
 # Usage once a launch file exists:
 #   ros2 launch slam_toolbox online_async_launch.py --ros-args --params-file config/slam_toolbox.yaml

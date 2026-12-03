@@ -21,8 +21,9 @@ laser_yaw: which way the lidar faces on the robot, as the rotation from
 base_link (robot forward) to the lidar's frame. Default pi, because
 last semester's code treats the lidar's own 0 deg mark as robot-forward
 (slam_avoid_server.py get_front), and rplidar_ros publishes that direction at
-180 deg in its frame. NOT YET VERIFIED on the robot - check with
-`ros2 run lucia_lidar scan_check` (see that file) before trusting a map.
+180 deg in its frame. Checked on the robot 2026-10-16 with `ros2 run lucia_lidar
+scan_check`: a hand in front read about -170 deg, on the left about -92 deg, a
+plain 180 deg turn, so pi is right.
 The lidar's x/y offset from the robot's center isn't measured yet either; it's
 0 for now.
 """

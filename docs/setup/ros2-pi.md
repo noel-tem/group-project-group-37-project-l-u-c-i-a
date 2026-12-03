@@ -49,13 +49,25 @@ update and debug it. Current as of 2026-10-17. For what changed when, see
    live on the Pi in `~/maps/`.
 7. Press **Stop mapping** when done.
 
-**The page.** The top bar has the status lights, the last message, **Horn (H) ▾**,
-**Explore**, **HOME** and **STOP**. The left column stays put (no scrolling on a
-laptop screen): the **Radar** (the lidar right now, forward up; red under 0.3 m,
-amber under 0.6 m) with the drive arrows on its edges, six key **metrics**, and
-the **Mapping** controls (Start / Stop mapping, Reconnect Roomba, Top speed, what
-the robot is doing). The radar takes whatever height is left. On a phone the
-column goes under the map and scrolls. The rest is the **map**:
+**The page** (three columns since 2026-11-10). The top bar has the status lights,
+the Roomba's **battery**, the last message, **Horn (H) ▾**, **Explore**, **HOME** and
+**STOP**. The left column stays put (no scrolling on a laptop screen): the
+**Radar** with the drive arrows on its edges, six key **metrics**, and the
+**Mapping** controls (Start / Stop mapping, Reconnect Roomba, Top speed, what the
+robot is doing). The middle is the **map**, with the logs drawer under it. The
+right column: the **Jetson camera**, the **ToF sensors** and **Telemetry**.
+**⤢** on the radar, the camera or the ToF card swaps it into the middle (the map
+takes its place, small, with its own ⤢ to come back; the choice is remembered in
+that browser). On a phone everything stacks: map, radar and controls, then the
+right column.
+
+The **radar** shows, forward up: the lidar right now (red under 0.3 m, amber
+under 0.6 m), and the ToF sensors: each one's view as a fan (out to 1 m, the way
+it faces), something low they see as orange dots, the floor they see as grey
+dots, anything higher than the robot or further than 1 m as rings, and the ToF
+stop zone as a dashed box (filled red while it stops the robot).
+
+The **map**:
 - Mouse wheel zooms, drag pans; **Fit** shows the whole map, **Follow** keeps
   the robot in the middle. `#follow` or `#zoom=3` at the end of the address sets
   the starting view. **Save map ▾** saves the map and lists the saved ones to
@@ -73,19 +85,32 @@ wheels are told, ground speed (from the map), turn rate (IMU gyro), really
 moving? (the stuck check: how much of what the wheels were told the lidar and
 IMU saw happen), distance
 driven, time mapping, distance from HOME, position, area mapped, frontiers,
-nearest obstacle, lidar / IMU / odom message rates, Pi CPU temperature, CPU and
-memory. Battery says n/a until the Roomba reply cable is fixed.
+nearest obstacle, lidar / IMU / odom message rates, the ToF sensors' frame rates,
+Pi CPU temperature, CPU and memory, and the battery.
 
-**Jetson camera:** **Camera** in the map toolbar opens what the Jetson's camera
-sees, over the map's corner (**⤢** bigger / smaller, **×** closes it). The Pi relays
-the Jetson's video stream, so the browser only talks to the Pi. The first time,
-type the Jetson's address under **⚙** (for example `<jetson address>:8080`; the
-`http://` and `/stream.mjpg` are filled in); it's saved on the Pi in
-`~/maps/camera.json`. The Jetson must be running `zed_stream.py` (plain picture)
-or `follow_sender.py --stream` (with the skeletons and the sign drawn on), both
-in `docs/jetson-deployment/Scripts/`. The video runs only while the panel is
-open (about 165 KB/s at 1280×720, 4 frames a second). With no picture, the
-panel says why and keeps retrying.
+**ZED camera** (right column): what the ZED sees, with each person's skeleton,
+id and distance, and the last sign. The ZED is read on the Pi itself
+(`src/zed_pi`, the `zed` container, which starts at boot with the rest), and
+the page relays its video, so there's no address to type (until 2026-11-29 the
+camera was the Jetson's and its address went under ⚙; `web_ui`'s `camera_url`
+parameter can still point it at another MJPEG stream). **⏸** pauses the video,
+and the page remembers it; paused, the ZED also stops drawing the picture. With
+no picture, the panel says why and keeps retrying. Under the picture: what the
+ZED detects (how many people, how far, the last sign and when), from its UDP
+messages to `web_ui` (port 5005, parameter `vision_port`).
+
+**ToF sensors** (right column): each sensor's 4×4 zones as seen from behind it,
+in cm: something in reach colored (red under 30 cm, amber under 60), the floor
+grey, nothing / further than 1 m / higher than the robot plain. The badge says
+whether the ToF stop sees something in the robot's path (**NEAR**) or not
+(**clear**), and the line under it whether the stop and "Low obstacles on the
+map" are on.
+
+**Telemetry** (right column): the Roomba's battery (%, voltage, charge, temperature,
+charging or not; `roomba_bridge` reads it every 2 s while mapping), graphs of the
+battery over 10 minutes and its current, speed and the Pi's temperature, the
+lidar / IMU / wheels and ToF message rates, the Jetson's messages per second,
+and the Pi's CPU and memory.
 
 **Logs & metrics** (the bar under the map) shows what's happening on the Pi: the
 newest message plus warning / error counts. Open it for every ROS node's log
@@ -147,10 +172,13 @@ driving, 1.5 / 3.0 rad/s² for turning).
 |---|---|---|
 | Mapping | `mapping.launch.py` is running | Press Start mapping; open Logs → Launch output |
 | Lidar | `/scan` arrived in the last second | See "Lidar freezes after Start" under Known issues |
-| IMU | `/imu/data` arrived in the last second | Is the IMU Pico plugged in? Replug it; or turn off "Use the IMU" in the settings to map without it |
-| Wheels | `/odom` arrived in the last second | `roomba_bridge` isn't running: check Logs. (This light doesn't show whether the Roomba itself is on, since its replies don't reach the Pi; if the wheels don't move, see "Roomba turned off and on" under Known issues) |
+| IMU | `/imu/data` arrived in the last second | Is the sensor Pico plugged in (`ls -la /dev/imu`)? Replug it; or turn off "Use the IMU" in the settings to map without it |
+| ToF | All three ToF sensors' frames arriving (yellow: some) | Is the sensor Pico plugged in (`ls -la /dev/imu`)? `ros2 run lucia_tof tof_check` with mapping stopped |
+| Wheels | `/odom` arrived in the last second | `roomba_bridge` isn't running: check Logs. For whether the Roomba itself answers, look at the battery: it only updates while the Roomba replies (see "Roomba turned off and on" under Known issues) |
 | Navigation | The mission node is running and Nav2 is up (yellow: mapping runs but Nav2 isn't ready yet) | Open Logs, filter Warnings and up, look for `lifecycle_manager` or `controller_server` errors |
+| Jetson | The Jetson's detection messages arrived in the last second | Is it on and on the cable (`ping 192.168.1.2` from the Pi)? `follow_sender.service` running on it (`journalctl -u follow_sender.service`)? |
 | Connection | The page can reach the Pi | Are you on `lucia-control`? Is the Pi on? |
+| Battery | The Roomba's charge: green 30% and up, yellow 15-30%, red under 15%; ⚡ = charging | "Battery -": no reading in the last 6 s (not mapping, or the Roomba isn't answering: Reconnect Roomba) |
 
 Yellow means the topic has gone quiet for 1-5 seconds; red means longer, or never.
 
@@ -168,23 +196,26 @@ plus our additions (`docker/Dockerfile`), sidesteps that.
 | `lucia_control` | `roomba_bridge` | `/dev/roomba` | `/cmd_vel_safe` → wheels (Safe mode, re-entered every second); `/odom` estimated from commanded wheel speeds; `~/reconnect` service (Reconnect Roomba); `~/song` topic (horn and tunes, up to 64 notes) |
 | `lucia_lidar` | `rplidar_composition` (from `rplidar_ros`) | `/dev/rplidar` | `/scan` at about 10 Hz |
 | `lucia_lidar` | `slam_toolbox` | | `/map`, `map`→`odom` |
-| `lucia_imu` | `imu_bridge` | `/dev/imu` | `/imu/data` (heading + turn rate) at about 50 Hz |
+| `lucia_tof` | `tof_node` | `/dev/imu` (the sensor Pico: IMU + ToF sensors) | `/imu/data` (heading + turn rate; about 100 Hz from Noel's `src/pico2/main.py`, 50 from Ling's `src/imu/stream_main.py`, whichever is on the Pico); `tof/near` and the ToF images once the sensors are wired. Started when "Use the IMU" or "ToF safety stop" is on. Replaced `lucia_imu`'s `imu_bridge` on 2026-11-10 |
 | `lucia_bringup` | `ekf_filter_node` (`robot_localization`) | | Combines `/odom` forward speed with IMU heading → `odom`→`base_link` |
 | `lucia_bringup` | `safety_gate` | | `/cmd_vel` → `/cmd_vel_safe` (what `roomba_bridge` listens to); with `use_tof:=true`, blocks forward motion while `tof/near` is true or silent |
 | `lucia_nav` | Nav2: `controller_server`, `planner_server`, `behavior_server`, `bt_navigator`, `lifecycle_manager_navigation` | | Plans a path on `/map` and drives it (`/cmd_vel`, `/plan`); settings in `lucia_nav/config/nav2.yaml` |
 | `lucia_nav` | `mission` | | Explore (frontiers) / return home / go to a spot: takes `/mission/command`, sends Nav2 goals, publishes `/mission/state` |
 | `lucia_web` | `web_ui` | port 8080 | The control page; starts/stops `mapping.launch.py`, sends `/mission/command`, sets Nav2's `speed_limit`, reads every node's log (`/rosout`), keeps saved tunes in `~/maps/tunes.json` |
-| `lucia_vision` | | | Jetson/ZED camera code. Doesn't build on the Pi (needs CUDA); skipped automatically |
+| `lucia_vision` | | | Jetson/ZED camera code (legacy). Doesn't build on the Pi (needs CUDA); skipped automatically |
+| `src/zed_pi` (not ROS; container `lucia_zed_pi`) | `zed_pi.py` | the ZED (`/dev/videoN`) | People (MediaPipe Pose), their distance (stereo), arm signs → UDP to `web_ui`; MJPEG video on port 8090 for the page. Starts at boot; `src/zed_pi/README.md` |
 
 Rule: **one program per device.** Nothing else opens a device's port while its
-node runs. That includes VS Code's MicroPico console for the IMU Pico.
+node runs. That includes VS Code's MicroPico console for the sensor Pico, and
+`imu_bridge`, which is no longer started (it can only read `stream_main.py`).
 
 Launch files:
 - `lucia_bringup/launch/mapping.launch.py`: everything (control, safety gate,
   IMU, EKF, lidar, slam_toolbox, Nav2 + mission). Options:
   `use_imu:=false` (wheels-only heading), `use_nav:=false` (mapping only, no
-  Nav2), `use_tof:=true` (ToF safety stop on; needs Noel's `lucia_tof` node
-  running, or forward driving stays blocked).
+  Nav2), `use_tof:=true` (ToF safety stop on, also in the page's settings:
+  forward driving stops while something is within 30 cm of a ToF sensor, or
+  while they send nothing).
 - `lucia_nav/launch/navigation.launch.py`: Nav2 + the mission node only.
 - `lucia_lidar/launch/lidar_and_map.launch.py`: lidar + slam_toolbox only, plus
   the `base_link`→`laser` transform (`laser_yaw` default π: the lidar is mounted
@@ -197,9 +228,12 @@ Transform tree: `map` → `odom` (slam_toolbox) → `base_link` (EKF, or
 
 ## Updating the code on the Pi
 
-The hotspot has no internet, so updates need a network that does.
+Since 2026-11-29 the Pi has internet while it keeps its hotspot: a USB WiFi
+adapter (`wlan1`) stays on Christian's home WiFi (see "Network modes" below).
+So just SSH in over the hotspot as usual and:
 
-1. Put the Pi on a WiFi with internet (see "Network modes" below), or plug in Ethernet.
+1. Check the internet: `ping -c 3 github.com`. If it fails, see "Internet
+   through the USB adapter" below.
 2. On the Pi:
    ```bash
    cd ~/repos/group-project-group-37-project-l-u-c-i-a
@@ -230,42 +264,56 @@ deletes untracked files such as saved maps.)
 
 | Mode | When | Pi address | Internet |
 |---|---|---|---|
-| Hotspot `lucia-control` (`pi-ap`) | Default at every boot | `10.42.0.1` | No |
-| Shared WiFi | For updates | Varies: `ip -4 addr show wlan0` on the Pi | Yes |
-| Ethernet | Bench work, or as a safe way in while switching WiFi | Varies: `ip -4 addr show eth0` | Depends |
+| Hotspot `lucia-control` (`pi-ap`) | Always, built-in WiFi `wlan0` | `10.42.0.1` | No |
+| Home WiFi (`itian-personal`) | Always, USB WiFi adapter `wlan1` | Router's choice (192.168.10.30 on 2026-11-29): `ip -4 addr show wlan1` | Yes |
+| Ethernet | Always: the Jetson link (see below) | `192.168.1.1` (Jetson `192.168.1.2`) | No |
 
-The Pi has one WiFi radio, so it's either a hotspot or on a shared WiFi, not both.
-At boot it always starts the hotspot: `pi-ap` has autoconnect priority 100 and
-every saved WiFi has 0 (checked 2026-10-17). Saved WiFi on the Pi: Christian's
-personal network and `LiveLaughLove`.
+Since 2026-11-29 the Pi has two WiFi radios: the built-in one runs the hotspot,
+a USB adapter joins the home WiFi for internet. Each connection is tied to its
+radio (`connection.interface-name`: `pi-ap` → `wlan0`, `itian-personal` →
+`wlan1`), so the home WiFi can never take the hotspot's radio. The hotspot gives
+out no internet route, so the Pi's internet goes through `wlan1`. Other saved
+WiFi: `LiveLaughLove` (not tied to a radio).
 
-**Switch to a shared WiFi.** Ethernet SSH is the safest way in, but it works over
-the hotspot too; the session just drops when the hotspot goes away:
+If the USB adapter is unplugged, the Pi still starts its hotspot; it just has no
+internet. On a rare boot Linux could swap the two names (built-in = `wlan1`);
+then the hotspot wouldn't appear: unplug the adapter and reboot.
+
+### Getting in
+
+You always reach the Pi over its WiFi, never through the Ethernet port (that's
+the Jetson's).
+
+**On the hotspot** (what the Pi starts at every boot): join the WiFi
+`lucia-control` (password: ask the team), then
+- SSH: `ssh lucia@10.42.0.1`
+- the page: http://10.42.0.1:8080
+- the Jetson, through the Pi: `ssh -J lucia@10.42.0.1 lucia@192.168.1.2` (a
+  laptop on the hotspot can't reach the Jetson's cable directly)
+
+**Internet through the USB adapter** (setup, done 2026-11-29; to redo it or to
+use another WiFi, from an SSH session over the hotspot):
 ```bash
-nmcli connection show                        # saved networks
-sudo systemctl stop dnsmasq                  # the hotspot's address server - stop it first
-sudo nmcli connection up "<network name or UUID>" || sudo systemctl start dnsmasq
+nmcli device                          # wlan0 = hotspot, wlan1 = the adapter
+sudo nmcli connection modify pi-ap connection.interface-name wlan0
+sudo nmcli connection modify "<WiFi name>" connection.interface-name wlan1
+sudo nmcli connection up "<WiFi name>"
+ping -c 3 github.com
 ```
-Then join your laptop to that same WiFi and `ssh lucia@lucia.local` (the Pi
-announces its name on the network with avahi, so you don't need its IP; not yet
-tried from the laptop). Otherwise: `ip -4 addr show wlan0` on the Pi, or your
-router's device list.
+None of this touches `wlan0`, so your session stays up. `nmcli device wifi list
+ifname wlan1` shows what the adapter can see (press `q` to leave the list). A new
+WiFi: `sudo nmcli device wifi connect "<name>" password "<pw>" ifname wlan1`.
 
-If the WiFi doesn't come up (wrong password, out of range), NetworkManager falls
-back to the hotspot by itself. The `|| sudo systemctl start dnsmasq` restarts the
-address server for that case. If you ever see `lucia-control` but your laptop
-gets no address, `dnsmasq` is still stopped: reboot the Pi, or give the laptop the
-address `10.42.0.50/24` by hand, `ssh lucia@10.42.0.1`, and run
-`sudo systemctl start dnsmasq`.
+**No USB adapter?** The old way still works, but the hotspot goes away
+meanwhile: `sudo nmcli connection up "<WiFi name>" ifname wlan0` (session drops;
+join that WiFi, `ssh lucia@lucia.local`), and `sudo reboot` to get the hotspot
+back. First remove `connection.interface-name` from that connection if it's set
+to `wlan1`.
 
-**Back to the hotspot:** reboot, or
-`sudo nmcli connection up pi-ap && sudo systemctl start dnsmasq` (the session
-drops; join `lucia-control`).
-
-The page is on port 8080 whichever network the Pi is on, for example
-`http://lucia.local:8080`.
-
-SSH: `ssh lucia@10.42.0.1` on the hotspot, `ssh lucia@lucia.local` elsewhere.
+This can't lock you out: the Pi always has the hotspot to fall back on. Changing
+the Ethernet port's settings while you're connected through it can, which is
+why that port is only ever changed from an SSH session over the hotspot (see
+"The Jetson link").
 
 **Turning it off without a screen:** press the Pi 5's power button, then press it
 again (on the desktop version of the OS the first press opens a shutdown menu).
@@ -273,6 +321,78 @@ Don't hold it down: that cuts the power. Or `sudo poweroff` over SSH. Either way
 the container gets told to stop, so mapping stops and the Roomba is released
 cleanly before the Pi powers off. (The two-press behavior is from the Pi docs,
 not yet tried on this robot.)
+
+---
+
+## The Jetson link (Ethernet)
+
+Since 2026-11-10 the Pi's Ethernet port goes straight to the Jetson Nano. The Pi
+is `192.168.1.1` on it and hands the Jetson `192.168.1.2` by DHCP; the Jetson's
+own network settings stay on "automatic". Set up on the Pi:
+
+- `Wired connection 1` (NetworkManager): `ipv4.method manual`,
+  `ipv4.addresses 192.168.1.1/24`, `ipv4.never-default yes`.
+- `/etc/dnsmasq.conf` (the hotspot's DHCP server) got these lines, and on
+  2026-11-29 `bind-interfaces` became `bind-dynamic`. With `bind-interfaces`,
+  dnsmasq quit at boot whenever the Jetson was off (`unknown interface eth0`:
+  the port gets 192.168.1.1 only with a live cable), so laptops joining
+  `lucia-control` got no address. `bind-dynamic` starts anyway and picks eth0
+  up when the cable comes alive. The `static`
+  range means only the Jetson's MAC gets an address, so the Pi can't hand out
+  addresses if its port ever ends up on another network; no gateway or DNS is
+  sent, so the Jetson keeps its own internet if it has any:
+  ```
+  interface=eth0
+  dhcp-range=set:jetson,192.168.1.0,static,255.255.255.0,24h
+  dhcp-host=48:b0:2d:5b:0e:c3,192.168.1.2,lucia-jetson
+  dhcp-option=tag:jetson,3
+  dhcp-option=tag:jetson,6
+  ```
+- On the Jetson, `follow_sender.service` runs `follow_sender.py --host 192.168.1.1
+  --port 5005 --stream --stream-port 8080`: detections to the Pi's port 5005,
+  the camera at `http://192.168.1.2:8080/stream.mjpg` (on the page: Camera → ⚙ →
+  `192.168.1.2:8080`). It keeps retrying every few seconds if the camera isn't
+  found (`journalctl -u follow_sender.service` on the Jetson).
+
+Check from the Pi: `cat /var/lib/misc/dnsmasq.leases` lists the Jetson,
+`ping 192.168.1.2`, and `curl -s --max-time 2 -o /dev/null -w '%{http_code}\n'
+http://192.168.1.2:8080/stream.mjpg` prints 200 once the camera runs. To get into
+the Jetson: SSH into the Pi, then `ssh lucia@192.168.1.2`. If the Jetson came up
+before the Pi, unplug and replug its cable so it asks for an address again.
+Its address lasts 24 h, so a dnsmasq restart doesn't cut it off.
+
+**Laptop joins `lucia-control` but gets no address:** dnsmasq isn't running.
+`sudo journalctl -u dnsmasq -b --no-pager | tail` on the Pi shows why. To get in
+meanwhile, give the laptop `10.42.0.50/24` by hand and `ssh lucia@10.42.0.1`.
+
+**The camera on the page:** Camera → ⚙ → `192.168.1.2:8080`. The Pi relays it;
+a browser on the hotspot can't open `192.168.1.2` itself. Checked 2026-11-10:
+`200` and about 10 frames a second over the link.
+
+**Power:** with the adapter on hand (2026-11-10), the Nano switched itself off
+a minute or two after the camera and the body-tracking model started (Ethan saw
+the same; it needs 5 V 4 A in its DC jack; the Waveshare carrier board has no
+J48 jumper). In its **5 W mode** it stays on: on the Jetson,
+`sudo nvpmodel -m 1` (`sudo nvpmodel -q` shows the mode; it stays after
+restarts). Detection is slower in 5 W mode; with a proper 5 V 4 A supply, go
+back to full power with `sudo nvpmodel -m 0`. Tip: unplug the ZED before
+booting if it keeps switching off, so there's time to SSH in and change the
+mode; the sender picks the camera up within seconds of plugging it back in.
+
+2026-11-29: still on micro-USB power (no 5 V 4 A supply on hand), the stream
+came through torn (bands of shifted rows) and `dmesg` showed `soctherm: OC
+ALARM` every second, even in 5 W mode with the ZED on a powered USB hub. The
+Nano throttles itself and can't read the camera in time. `follow_sender.py
+--resolution VGA` (default HD720) didn't help: still `OC ALARM`, USB errors
+(`uvcvideo: Non-zero status (-71)`) and no picture at all. Only more power
+fixes it. Before unplugging the ZED, `sudo systemctl stop follow_sender.service`
+(pulling it while the script runs trips the camera driver until a restart).
+
+**Never change the Ethernet settings while you're SSH'd in through that port**
+(2026-11-10: that locked Christian out). Check with `echo $SSH_CONNECTION`: it
+should start with `10.42.0.` (the hotspot). To give the port back to a router:
+`sudo nmcli connection modify "Wired connection 1" ipv4.method auto ipv4.addresses ""`
+and remove the lines above from `/etc/dnsmasq.conf`.
 
 ---
 
@@ -287,9 +407,22 @@ SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", ATTRS{seria
 # Roomba 650 (FTDI chip)
 SUBSYSTEM=="tty", ATTRS{serial}=="BG03LJ9U", SYMLINK+="roomba"
 
-# IMU Pico (BNO08X) - matched by serial: the ToF Pico has the same vendor/product ID
+# Sensor Pico (IMU + ToF sensors) - matched by serial: every MicroPython Pico has this vendor/product ID
 SUBSYSTEM=="tty", ATTRS{idVendor}=="2e8a", ATTRS{idProduct}=="0005", ATTRS{serial}=="fd92d5f577b9417b", SYMLINK+="imu"
+
+# Roomba 650: Noel's new cable (FTDI FT232R), added 2026-11-10
+SUBSYSTEM=="tty", ATTRS{serial}=="BG046PKO", SYMLINK+="roomba"
+
+# Sensor Pico (IMU + ToF), the Pico on the robot since 2026-11-10
+SUBSYSTEM=="tty", ATTRS{idVendor}=="2e8a", ATTRS{idProduct}=="0005", ATTRS{serial}=="72919cfe7798b116", SYMLINK+="imu"
 ```
+
+The last two lines were added on 2026-11-10, when the robot got Noel's new
+Roomba cable (serial `BG046PKO`; Windows shows it as `BG046PKOA`) and Noel's
+Pico (serial `72919cfe7798b116`). The old lines stay, so either cable and
+either Pico get the right name. The robot has one Pico, for the IMU and the ToF
+sensors (decided 2026-11-10); if a different one goes on, add a line with its
+serial number. Serial numbers of what's plugged in: `ls -l /dev/serial/by-id/`.
 
 Check: `ls -la /dev/roomba /dev/rplidar /dev/imu`. After editing the rules:
 `sudo udevadm control --reload && sudo udevadm trigger`, then wait a second, or
@@ -306,7 +439,8 @@ the Pi 5 limits its own USB ports to 600 mA in total (`usb_max_current_enable=0`
 ## The container
 
 `docker/compose.yml` runs it in the background and restarts it at boot
-(`restart: unless-stopped`). On start, it runs `colcon build` and then `web_ui`.
+(`restart: unless-stopped`), together with the ZED's container (`zed`, see
+`src/zed_pi/README.md`). On start, it runs `colcon build` and then `web_ui`.
 Stopping it (`restart`, `down`, or a Pi shutdown) lets `web_ui` stop mapping
 first, so the wheels stop and the Roomba is released; that takes a few seconds.
 It shares all of `/dev` with access rules by device type, so it starts even if a
@@ -315,7 +449,7 @@ device is unplugged, and sees devices that are plugged in later.
 ```bash
 cd ~/repos/group-project-group-37-project-l-u-c-i-a
 docker compose -f docker/compose.yml up -d        # start (and at every boot from then on)
-docker compose -f docker/compose.yml logs -f      # watch output (Ctrl+C stops watching only)
+docker compose -f docker/compose.yml logs -f      # watch output (Ctrl+C stops watching only; add zed or lucia for one)
 docker compose -f docker/compose.yml restart      # after a git pull
 docker compose -f docker/compose.yml up -d        # after a change to compose.yml itself
 docker compose -f docker/compose.yml down         # stop, and don't start at boot
@@ -359,21 +493,31 @@ It adds `python3-serial`, `rplidar_ros`, `slam_toolbox`, `nav2_bringup` (include
 
 ---
 
-## The IMU Pico
+## The sensor Pico (IMU + ToF)
 
-Ling's BNO08X is wired to a Raspberry Pi Pico 2 (I²C address `0x4A`; wiring in
-`docs/BNO08X Pico2 Setup.md`) and plugged into the Pi over USB. The Pico runs
-`src/imu/stream_main.py` as its `main.py` and prints one line per reading, about
-50 per second:
+One Raspberry Pi Pico 2 carries Ling's BNO08X (I²C address `0x4A`; wiring in
+`docs/BNO08X Pico2 Setup.md`) and, once they're wired, Noel's three VL53L5CX
+ToF sensors (wiring in `src/pico2/README.md`). It's plugged into the Pi over
+USB as `/dev/imu`. `lucia_tof`'s `tof_node` reads it, whichever of these two
+programs it runs as its `main.py`:
+
+- Noel's `src/pico2/main.py`: ToF + IMU as binary packets. It keeps going with
+  whatever is connected (IMU only, ToF only, or both). How to load it from
+  the Pi: `src/pico2/README.md`.
+- Ling's `src/imu/stream_main.py` (on the robot until Noel's is loaded): IMU
+  only, as text, described below.
+
+`stream_main.py` prints one line per reading, about 50 per second:
 
 ```
 I,<qw>,<qx>,<qy>,<qz>,<gx>,<gy>,<gz>
 ```
 That's the game rotation vector (gyro + accelerometer, no compass, which the
-Roomba's motors would throw off) and the gyro in rad/s. `imu_bridge` ignores every
-line that doesn't start with `I,`.
+Roomba's motors would throw off) and the gyro in rad/s. Other lines are logged
+as `pico: ...`.
 
-**Quick check, without ROS2** (on the Pi, with nothing else using the port):
+**Quick check, without ROS2** (on the Pi, with mapping stopped; readable text
+with `stream_main.py` only, `main.py` sends binary):
 ```bash
 stty -F /dev/imu raw -echo
 timeout 1 cat /dev/imu | head -3
@@ -392,9 +536,12 @@ The driver files `bno08x.py` and `i2c.py` are already in the Pico's root.
 Ctrl+C and replug the Pico, or use VS Code's MicroPico from a laptop. This Pico
 used to hold a ToF `main.py`, which is backed up on the Pi as `~/tof_main_backup.py`.
 
-**Mounting:** flat, chip side up, fixed to the robot. Which way it points doesn't
-matter: only heading and turn rate are used, and the EKF treats the starting
-heading as 0.
+**Mounting:** flat and fixed to the robot. The robot's IMU is mounted upside
+down (chip side down, 2026-11-10): `tof_node` turns its readings over, telling
+from gravity with Noel's `main.py` (Logs: "IMU board is upside down: turning its
+readings over"), from `imu_upside_down` in `lucia_tof/config/tof.yaml` with
+`stream_main.py`. Which way it points doesn't matter: only heading and turn rate
+are used, and the EKF treats the starting heading as 0.
 
 ---
 
@@ -403,7 +550,8 @@ heading as 0.
 | Tool | What it tells you |
 |---|---|
 | `ros2 run lucia_lidar scan_check` | Closest lidar reading's distance and angle, once a second. Hand in front of the robot ≈ ±180°, on its left ≈ -90° |
-| `ros2 run lucia_imu imu_bridge --ros-args --log-level imu_bridge:=debug` | Heading, turn rate and readings per second every 2 s (stop mapping first: it owns `/dev/imu`) |
+| `ros2 run lucia_tof tof_check` | What each ToF sensor sees for 10 s: live nearest distance and NEAR, frames per second, glitches, 4x4 grids, IMU rate (stop mapping first) |
+| `ros2 run lucia_tof tof_node --ros-args -p port:=/dev/imu --log-level tof_node:=debug` | IMU heading, turn rate and readings per second every 2 s, plus the Pico's own messages (stop mapping first: it owns `/dev/imu`) |
 | `ros2 topic hz /scan` (or `/imu/data`, `/odom`) | Whether a topic is publishing, and how fast |
 | `ros2 node list`, `ros2 topic list --no-daemon` | What's running and visible |
 | `ros2 run tf2_ros tf2_echo odom laser` | Whether the transform chain is complete |
@@ -420,19 +568,18 @@ def ask(pkt):
 r = ask(22); print("battery voltage:", len(r), "of 2 bytes", int.from_bytes(r, 'big') if len(r) == 2 else '')
 EOF
 ```
-As of 2026-10-16 this gets **0 bytes**: commands reach the Roomba, but nothing
-comes back. See Known issues.
+With the old cable (2026-10-16) this got **0 bytes**. With Noel's new cable
+(2026-11-10) it gets all of them: 16224 mV, and 2522 of 2697 mAh charged.
 
 ---
 
 ## Known issues
 
-- **Roomba replies don't reach the Pi** (battery, encoders, sensors). Commands
-  work; the Roomba's transmit line (mini-DIN pin 4) to the FTDI adapter is broken
-  somewhere. Until it's fixed, `/odom` is estimated from commanded wheel speed,
-  and the IMU provides heading. Next step: a loopback test. Unplug from the Roomba,
-  jumper pins 3 and 4 on the cable's plug, send bytes and see if they come back.
-  If they do, the fault is at the Roomba end; if not, replace the adapter or cable.
+- **Fixed 2026-11-10: Roomba replies now reach the Pi** (Noel's new cable,
+  `BG046PKO`). The battery is read and shown on the page. `/odom` is still
+  estimated from commanded wheel speed (the IMU gives heading); the wheel
+  encoders can now be read, which is the next improvement. With the old cable
+  (`BG03LJ9U`) nothing came back.
 - **Lidar freezes after `Start`** (rare, seen once on a first run): the motor
   spins, but there's no `current scan mode` line and no `/scan`, and Ctrl+C is
   ignored. On the page: Stop mapping, then Start mapping. In a terminal: Ctrl+\ and rerun.

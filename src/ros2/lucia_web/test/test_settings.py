@@ -14,6 +14,7 @@ def test_defaults_check_out_and_match_the_code():
     assert d['top_speed'] == 0.30 and d['tight_min_speed'] == 0.10 and d['robot_radius'] == 0.23
     assert (d['linear_accel'], d['linear_decel'], d['angular_accel'], d['angular_decel']) == (0.3, 0.6, 1.5, 3.0)
     assert d['max_stuck'] == 3 and d['use_imu'] is True
+    assert d['use_tof'] is False        # until the ToF sensors are mounted
 
 
 def test_every_setting_describes_itself():
@@ -73,8 +74,16 @@ def test_ros_params_have_the_types_the_nodes_declared():
     mission = p['mission']['ros__parameters']
     assert isinstance(mission['max_stuck'], int) and isinstance(mission['goal_timeout_s'], float)
     assert mission['clearance_m'] == 0.25                   # robot radius + 2 cm, as before
+    tof = p['tof_node']['ros__parameters']
+    assert tof['stop_distance_m'] == 0.15 and tof['half_width_m'] == 0.25
+    assert tof['map_obstacles'] is False                    # the clouds only feed tof_layer: off with it
     local = p['local_costmap']['local_costmap']['ros__parameters']
     assert local['robot_radius'] == 0.23 and local['inflation_layer']['inflation_radius'] == 0.45
+    assert local['tof_layer']['enabled'] is False          # off until it's been tried on the robot
+    settings, _ = clean({'tof_map': True})
+    glob = ros_params(settings)['global_costmap']['global_costmap']['ros__parameters']
+    assert glob['tof_layer']['enabled'] is True
+    assert ros_params(settings)['tof_node']['ros__parameters']['map_obstacles'] is True
 
 
 def test_params_yaml_is_plain_yaml_without_aliases():
